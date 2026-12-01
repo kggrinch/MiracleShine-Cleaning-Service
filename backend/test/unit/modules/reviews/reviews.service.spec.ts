@@ -2,7 +2,7 @@ jest.mock('../../../../src/prisma/prisma.service.js', () => ({
   PrismaService: class PrismaService {},
 }));
 
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../../../src/prisma/prisma.service.js';
 import { ReviewsService } from '../../../../src/modules/reviews/reviews.service.js';
@@ -13,7 +13,7 @@ const createPrismaMock = () => ({
     findMany: jest.fn(),
     findUnique: jest.fn(),
     create: jest.fn(),
-    update: jest.fn(),
+    updateMany: jest.fn(),
   },
 });
 
@@ -34,10 +34,26 @@ describe('ReviewsService', () => {
     await service.findPublicReviews();
     expect(prisma.review.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { status: 'APPROVED' },
+        where: { status: 'APPROVED', archivedAt: null },
         orderBy: { createdAt: 'desc' },
       }),
     );
+  });
+
+  it('excludes archived reviews from administrator moderation', async () => {
+    prisma.review.findMany.mockResolvedValue([]);
+
+    await service.findAllAdmin();
+
+    expect(prisma.review.findMany).toHaveBeenCalledWith({
+      where: { archivedAt: null },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: {
+          select: { id: true, firstName: true, lastName: true, email: true },
+        },
+      },
+    });
   });
 
   it('creates independent pending reviews for the authenticated customer', async () => {
@@ -86,23 +102,41 @@ describe('ReviewsService', () => {
     await expect(
       service.updateStatus('missing', { status: 'APPROVED' }),
     ).rejects.toThrow(NotFoundException);
-    expect(prisma.review.update).not.toHaveBeenCalled();
+    expect(prisma.review.updateMany).not.toHaveBeenCalled();
   });
 
   it('updates review moderation status', async () => {
-    prisma.review.findUnique.mockResolvedValue({ id: 'review-1' });
-    prisma.review.update.mockResolvedValue({
-      id: 'review-1',
-      status: 'APPROVED',
-    });
+    prisma.review.findUnique
+      .mockResolvedValueOnce({
+        id: 'review-1',
+        status: 'PENDING',
+        archivedAt: null,
+      })
+      .mockResolvedValueOnce({
+        id: 'review-1',
+        status: 'APPROVED',
+        archivedAt: null,
+      });
+    prisma.review.updateMany.mockResolvedValue({ count: 1 });
 
     await service.updateStatus('review-1', { status: 'APPROVED' });
 
-    expect(prisma.review.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'review-1' },
-        data: { status: 'APPROVED' },
-      }),
-    );
+    expect(prisma.review.updateMany).toHaveBeenCalledWith({
+      where: { id: 'review-1', status: 'PENDING', archivedAt: null },
+      data: { status: 'APPROVED' },
+    });
+  });
+
+  it('does not update archived reviews', async () => {
+    prisma.review.findUnique.mockResolvedValue({
+      id: 'review-1',
+      status: 'REJECTED',
+      archivedAt: new Date(),
+    });
+
+    await expect(
+      service.updateStatus('review-1', { status: 'APPROVED' }),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.review.updateMany).not.toHaveBeenCalled();
   });
 });

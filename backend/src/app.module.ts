@@ -9,11 +9,14 @@ import { ServicesModule } from './modules/services/services.module.js';
 import { QuoteRequestsModule } from './modules/quote-requests/quote-requests.module.js';
 import { ContactMessagesModule } from './modules/contact-messages/contact-messages.module.js';
 import { ReviewsModule } from './modules/reviews/reviews.module.js';
+import { ScheduleModule } from '@nestjs/schedule';
+import { ArchiveModule } from './modules/archive/archive.module.js';
 
 /** Root composition point for configuration, persistence, and feature modules. */
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
     PrismaModule,
     AuthModule,
     UsersModule,
@@ -21,6 +24,7 @@ import { ReviewsModule } from './modules/reviews/reviews.module.js';
     QuoteRequestsModule,
     ContactMessagesModule,
     ReviewsModule,
+    ArchiveModule,
   ],
   controllers: [AppController],
   providers: [AppService],

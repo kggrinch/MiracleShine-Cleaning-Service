@@ -149,7 +149,6 @@ export class QuoteRequestsService {
     if (!quote) {
       throw new NotFoundException('Quote request not found.');
     }
-
     if (!admin && (!userId || quote.userId !== userId)) {
       throw new NotFoundException('Quote request not found.');
     }
@@ -200,6 +199,11 @@ export class QuoteRequestsService {
     if (!quote) {
       throw new NotFoundException('Quote request not found.');
     }
+    if (quote.archivedAt) {
+      throw new BadRequestException(
+        'Archived quote requests cannot be updated.',
+      );
+    }
 
     if (!admin && (!userId || quote.userId !== userId)) {
       throw new NotFoundException('Quote request not found.');
@@ -214,7 +218,7 @@ export class QuoteRequestsService {
     // Compare the previously read status in the update to avoid overwriting a
     // concurrent transition performed by another request.
     const result = await this.prisma.quoteRequest.updateMany({
-      where: { id, status: quote.status },
+      where: { id, status: quote.status, archivedAt: null },
       data: { status: 'REJECTED' },
     });
     if (result.count === 0) {
@@ -238,6 +242,11 @@ export class QuoteRequestsService {
     const quote = await this.prisma.quoteRequest.findUnique({ where: { id } });
     if (!quote) {
       throw new NotFoundException('Quote request not found.');
+    }
+    if (quote.archivedAt) {
+      throw new BadRequestException(
+        'Archived quote requests cannot be updated.',
+      );
     }
 
     if (!admin && (!userId || quote.userId !== userId)) {
@@ -267,7 +276,7 @@ export class QuoteRequestsService {
     }
 
     const result = await this.prisma.quoteRequest.updateMany({
-      where: { id, status: currentStatus },
+      where: { id, status: currentStatus, archivedAt: null },
       data: { status: dto.status },
     });
     if (result.count === 0) {
@@ -287,7 +296,7 @@ export class QuoteRequestsService {
     email?: string;
     serviceId?: string;
   }) {
-    const where: Record<string, any> = {};
+    const where: Record<string, any> = { archivedAt: null };
 
     if (filters?.status) {
       where.status = filters.status;

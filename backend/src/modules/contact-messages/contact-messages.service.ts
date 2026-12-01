@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PartialType } from '@nestjs/mapped-types';
 import {
   IsEmail,
@@ -62,9 +66,19 @@ export class ContactMessagesService {
     return message;
   }
 
-  /** List all submissions newest-first, including limited account details. */
-  async findAll() {
+  /** List active submissions or closed history newest-first. */
+  async findAll(status?: string) {
+    if (status !== undefined && status !== 'CLOSED') {
+      throw new BadRequestException(
+        'Only CLOSED is supported as a status filter.',
+      );
+    }
+
     return this.prisma.contactMessage.findMany({
+      where:
+        status === 'CLOSED'
+          ? { status: 'CLOSED' }
+          : { status: { not: 'CLOSED' }, archivedAt: null },
       orderBy: { createdAt: 'desc' },
       include: {
         user: {
@@ -119,23 +133,60 @@ export class ContactMessagesService {
       throw new NotFoundException('Contact message not found.');
     }
 
-    return this.prisma.contactMessage.update({
-      where: { id },
+    if (message.archivedAt) {
+      throw new BadRequestException('Archived messages cannot be updated.');
+    }
+    if (message.status === 'CLOSED' && dto.status !== 'CLOSED') {
+      throw new BadRequestException('Closed messages cannot be reopened.');
+    }
+    if (message.status === dto.status) {
+      return this.findOne(id);
+    }
+
+    const result = await this.prisma.contactMessage.updateMany({
+      where: { id, status: message.status, archivedAt: null },
       data: { status: dto.status },
-      include: {
-        user: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-            role: true,
-            isActive: true,
-            createdAt: true,
-          },
-        },
-      },
     });
+    if (result.count === 0) {
+      throw new BadRequestException(
+        'The message changed. Refresh and try again.',
+      );
+    }
+    return this.findOne(id);
+  }
+
+  /** Archive a closed message now, starting its deletion retention period. */
+  async archiveClosed(id: string) {
+    const message = await this.prisma.contactMessage.findUnique({
+      where: { id },
+    });
+    if (!message) {
+      throw new NotFoundException('Contact message not found.');
+    }
+    if (message.status !== 'CLOSED') {
+      throw new BadRequestException('Only closed messages can be archived.');
+    }
+    if (message.archivedAt) {
+      return this.findOne(id);
+    }
+
+    const result = await this.prisma.contactMessage.updateMany({
+      where: { id, status: 'CLOSED', archivedAt: null },
+      data: { archivedAt: new Date() },
+    });
+    if (result.count === 0) {
+      const current = await this.prisma.contactMessage.findUnique({
+        where: { id },
+      });
+      if (!current) {
+        throw new NotFoundException('Contact message not found.');
+      }
+      if (current.status !== 'CLOSED' || !current.archivedAt) {
+        throw new BadRequestException(
+          'The message changed. Refresh and try again.',
+        );
+      }
+    }
+    return this.findOne(id);
   }
 }

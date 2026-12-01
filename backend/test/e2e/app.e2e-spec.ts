@@ -1,6 +1,12 @@
 jest.mock('../../src/prisma/prisma.service.js', () => ({
   PrismaService: class PrismaService {},
 }));
+jest.mock('@nestjs/schedule', () => ({
+  Cron: () => () => undefined,
+  ScheduleModule: {
+    forRoot: () => ({ module: class MockScheduleModule {} }),
+  },
+}));
 
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
@@ -147,6 +153,21 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer() as Server)
       .get('/api/v1/auth/me')
       .expect(401);
+  });
+
+  it('prevents customers from updating administrator contact message status', async () => {
+    const customerToken = authService.issueToken('customer-1');
+
+    await request(app.getHttpServer() as Server)
+      .patch('/api/v1/admin/contact-messages/message-1/status')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ status: 'READ' })
+      .expect(403);
+
+    await request(app.getHttpServer() as Server)
+      .post('/api/v1/admin/contact-messages/message-1/archive')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(403);
   });
 
   it('creates guest and authenticated quotes with only verified account ownership', async () => {

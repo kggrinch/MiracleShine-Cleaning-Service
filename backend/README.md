@@ -17,8 +17,9 @@ NestJS REST API for the MiracleShine website.
 - `users`: account profile/password changes and protected administrator provisioning
 - `services`: public catalog and administrator catalog management
 - `quote-requests`: quote submission, ownership, cancellation, and lifecycle status
-- `contact-messages`: website submissions and administrator handling
+- `contact-messages`: website submissions and protected administrator handling
 - `reviews`: completed-quote reviews and administrator moderation
+- `archive`: scheduled archival and deletion of finalized records
 - `prisma`: PostgreSQL connection lifecycle
 
 ## Quote workflow
@@ -73,3 +74,19 @@ For migrations:
 npx prisma generate
 npx prisma migrate deploy
 ```
+
+## Finalized record cleanup
+
+The backend runs a cleanup job daily at midnight UTC. Rejected quote requests,
+closed contact messages, and rejected reviews are archived after 30 days without
+a status change, then permanently deleted 90 days after archival. Archived
+records are excluded from active admin lists and approved public reviews.
+Pending, new, approved, and otherwise active records are not eligible.
+Admins can also view closed contact messages and archive one immediately; this
+starts its 90-day deletion retention period.
+
+Set `ARCHIVE_AFTER_DAYS` and `DELETE_ARCHIVED_AFTER_DAYS` to positive integer
+day counts to change the defaults. Docker Compose passes these settings to the
+backend. Database migrations run at startup, but the destructive demo seed is
+not run automatically; run `npx prisma db seed` manually only when replacing
+local demo data is intended.

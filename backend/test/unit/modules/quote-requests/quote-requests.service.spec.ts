@@ -147,6 +147,32 @@ describe('QuoteRequestsService', () => {
     });
   });
 
+  it('excludes archived quotes from the administrator list', async () => {
+    prisma.quoteRequest.findMany.mockResolvedValue([]);
+
+    await service.findAllAdmin();
+
+    expect(prisma.quoteRequest.findMany).toHaveBeenCalledWith({
+      where: { archivedAt: null },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        service: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
+            role: true,
+            isActive: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+  });
+
   it('rejects access to another customer quote', async () => {
     prisma.quoteRequest.findUnique.mockResolvedValue({
       id: 'quote-1',
@@ -188,7 +214,7 @@ describe('QuoteRequestsService', () => {
     await service.cancel('quote-1', 'user-1');
 
     expect(prisma.quoteRequest.updateMany).toHaveBeenCalledWith({
-      where: { id: 'quote-1', status: 'PENDING' },
+      where: { id: 'quote-1', status: 'PENDING', archivedAt: null },
       data: { status: 'REJECTED' },
     });
   });
