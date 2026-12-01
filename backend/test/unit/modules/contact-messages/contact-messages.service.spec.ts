@@ -5,6 +5,7 @@ jest.mock('../../../../src/prisma/prisma.service.js', () => ({
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../../../src/prisma/prisma.service.js';
+import { EmailService } from '../../../../src/modules/email/email.service.js';
 import { ContactMessagesService } from '../../../../src/modules/contact-messages/contact-messages.service.js';
 
 const createPrismaMock = () => ({
@@ -19,28 +20,44 @@ const createPrismaMock = () => ({
 
 describe('ContactMessagesService', () => {
   let prisma: ReturnType<typeof createPrismaMock>;
+  let emailService: { notifyContactMessage: jest.Mock };
   let service: ContactMessagesService;
 
   beforeEach(async () => {
     prisma = createPrismaMock();
+    emailService = {
+      notifyContactMessage: jest.fn().mockResolvedValue(undefined),
+    };
     const module = await Test.createTestingModule({
       providers: [
         ContactMessagesService,
         { provide: PrismaService, useValue: prisma },
+        { provide: EmailService, useValue: emailService },
       ],
     }).compile();
     service = module.get(ContactMessagesService);
   });
 
   it('creates a normalized new contact message', async () => {
-    prisma.contactMessage.create.mockResolvedValue({ id: 'message-1' });
+    const createdMessage = {
+      id: 'message-1',
+      customerName: 'Ava Smith',
+      email: 'ava@example.com',
+      phone: null,
+      subject: 'Estimate',
+      message: 'Please contact me about cleaning.',
+      createdAt: new Date('2026-01-01T12:00:00.000Z'),
+    };
+    prisma.contactMessage.create.mockResolvedValue(createdMessage);
 
-    await service.create({
-      customerName: ' Ava Smith ',
-      email: ' AVA@EXAMPLE.COM ',
-      subject: ' Estimate ',
-      message: ' Please contact me about cleaning. ',
-    });
+    await expect(
+      service.create({
+        customerName: ' Ava Smith ',
+        email: ' AVA@EXAMPLE.COM ',
+        subject: ' Estimate ',
+        message: ' Please contact me about cleaning. ',
+      }),
+    ).resolves.toBe(createdMessage);
 
     expect(prisma.contactMessage.create).toHaveBeenCalledWith({
       data: {
@@ -52,6 +69,14 @@ describe('ContactMessagesService', () => {
         message: 'Please contact me about cleaning.',
         status: 'NEW',
       },
+    });
+    expect(emailService.notifyContactMessage).toHaveBeenCalledWith({
+      customerName: 'Ava Smith',
+      email: 'ava@example.com',
+      phone: null,
+      subject: 'Estimate',
+      message: 'Please contact me about cleaning.',
+      submittedAt: createdMessage.createdAt,
     });
   });
 

@@ -22,6 +22,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { EmailService } from '../email/email.service.js';
 
 function trimString({ value }: { value: unknown }): unknown {
   return typeof value === 'string' ? value.trim() : value;
@@ -128,7 +129,10 @@ export class UpdateQuoteRequestDto extends PartialType(CreateQuoteRequestDto) {}
 @Injectable()
 /** Handle quote creation, ownership checks, and allowed lifecycle transitions. */
 export class QuoteRequestsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly emailService: EmailService,
+  ) {}
 
   /** List a customer's quotes newest-first, with the associated service. */
   async findCustomerQuotes(userId: string) {
@@ -165,7 +169,7 @@ export class QuoteRequestsService {
       throw new BadRequestException('The selected service is unavailable.');
     }
 
-    return this.prisma.quoteRequest.create({
+    const quote = await this.prisma.quoteRequest.create({
       data: {
         userId: userId ?? null,
         serviceId: service.id,
@@ -191,6 +195,28 @@ export class QuoteRequestsService {
       },
       include: { service: true },
     });
+
+    await this.emailService.notifyQuoteRequest({
+      customerName:
+        `${quote.customerFirstName} ${quote.customerLastName}`.trim(),
+      customerEmail: quote.customerEmail,
+      customerPhone: quote.customerPhone,
+      serviceName: quote.service.name,
+      propertyType: quote.propertyType,
+      squareFootage: quote.squareFootage,
+      bedrooms: quote.bedrooms,
+      bathrooms: quote.bathrooms?.toString() ?? null,
+      streetAddress: quote.streetAddress,
+      city: quote.city,
+      state: quote.state,
+      postalCode: quote.postalCode,
+      preferredDate: quote.preferredDate,
+      preferredTime: quote.preferredTime,
+      notes: quote.notes,
+      submittedAt: quote.createdAt,
+    });
+
+    return quote;
   }
 
   /** Mark a cancellable quote declined, using a guarded update against stale state. */

@@ -12,6 +12,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { EmailService } from '../email/email.service.js';
 
 /** Contact form fields accepted from anonymous or signed-in visitors. */
 export class CreateContactMessageDto {
@@ -47,7 +48,10 @@ export class UpdateContactMessageDto extends PartialType(
 @Injectable()
 /** Store contact submissions and provide admin review/status operations. */
 export class ContactMessagesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly emailService: EmailService,
+  ) {}
 
   /** Normalize and store a visitor's submission, linking an account when available. */
   async create(dto: CreateContactMessageDto, userId?: string) {
@@ -61,6 +65,15 @@ export class ContactMessagesService {
         message: dto.message.trim(),
         status: 'NEW',
       },
+    });
+
+    await this.emailService.notifyContactMessage({
+      customerName: message.customerName,
+      email: message.email,
+      phone: message.phone,
+      subject: message.subject,
+      message: message.message,
+      submittedAt: message.createdAt,
     });
 
     return message;

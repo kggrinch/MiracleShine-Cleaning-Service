@@ -20,6 +20,13 @@ services:
       timeout: 5s
       retries: 10
 
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
   backend:
     build:
       context: ./backend
@@ -27,6 +34,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     environment:
       NODE_ENV: development
       DATABASE_URL: postgresql://${POSTGRES_USER:-miracleshine}:${POSTGRES_PASSWORD:-miracleshine_dev_password}@db:5432/${POSTGRES_DB:-miracleshine}?schema=public
@@ -35,6 +44,13 @@ services:
       JWT_SECRET: ${JWT_SECRET:-local-development-only-jwt-secret-change-me}
       ARCHIVE_AFTER_DAYS: ${ARCHIVE_AFTER_DAYS:-30}
       DELETE_ARCHIVED_AFTER_DAYS: ${DELETE_ARCHIVED_AFTER_DAYS:-90}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: "${SMTP_FROM:-MiracleShine Cleaning Service <no-reply@miracleshine.local>}"
+      ADMIN_NOTIFICATION_EMAIL: ${ADMIN_NOTIFICATION_EMAIL:-}
     init: true
     volumes:
       - ./backend:/app
