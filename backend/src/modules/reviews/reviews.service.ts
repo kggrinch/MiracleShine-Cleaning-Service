@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PartialType } from '@nestjs/mapped-types';
 import {
   IsEnum,
@@ -38,7 +42,7 @@ export class ReviewsService {
   /** Return only approved reviews for display on public pages. */
   async findPublicReviews() {
     return this.prisma.review.findMany({
-      where: { status: 'APPROVED' },
+      where: { status: 'APPROVED', archivedAt: null },
       orderBy: { createdAt: 'desc' },
       include: {
         user: {
@@ -51,6 +55,7 @@ export class ReviewsService {
   /** Return every review, including pending and rejected entries, for moderation. */
   async findAllAdmin() {
     return this.prisma.review.findMany({
+      where: { archivedAt: null },
       orderBy: { createdAt: 'desc' },
       include: {
         user: {
@@ -95,10 +100,21 @@ export class ReviewsService {
     if (!review) {
       throw new NotFoundException('Review not found.');
     }
+    if (review.archivedAt) {
+      throw new BadRequestException('Archived reviews cannot be updated.');
+    }
 
-    return this.prisma.review.update({
-      where: { id },
+    const result = await this.prisma.review.updateMany({
+      where: { id, status: review.status, archivedAt: null },
       data: { status: dto.status },
+    });
+    if (result.count === 0) {
+      throw new BadRequestException(
+        'The review changed. Refresh and try again.',
+      );
+    }
+    return this.prisma.review.findUnique({
+      where: { id },
       include: {
         user: {
           select: { id: true, firstName: true, lastName: true, email: true },

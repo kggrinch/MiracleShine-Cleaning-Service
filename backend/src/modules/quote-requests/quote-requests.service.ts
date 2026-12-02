@@ -5,8 +5,9 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { PartialType } from '@nestjs/mapped-types';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsDateString,
   IsEmail,
   IsEnum,
   IsNumber,
@@ -14,39 +15,43 @@ import {
   IsString,
   IsInt,
   IsUUID,
+  Matches,
   MaxLength,
   Max,
   Min,
   MinLength,
 } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { EmailService } from '../email/email.service.js';
+
+function trimString({ value }: { value: unknown }): unknown {
+  return typeof value === 'string' ? value.trim() : value;
+}
 
 /** Validated customer and property details submitted for a cleaning estimate. */
 export class CreateQuoteRequestDto {
-  @IsOptional()
   @IsUUID()
-  @MaxLength(36)
-  serviceId?: string;
+  serviceId!: string;
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(150)
-  service?: string;
-
+  @Transform(trimString)
   @IsString()
   @MinLength(2)
   @MaxLength(100)
   customerFirstName!: string;
 
+  @Transform(trimString)
   @IsString()
   @MinLength(2)
   @MaxLength(100)
   customerLastName!: string;
 
+  @Transform(trimString)
   @IsEmail()
+  @MaxLength(255)
   customerEmail!: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(30)
   customerPhone?: string;
@@ -58,42 +63,57 @@ export class CreateQuoteRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   squareFootage?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   bedrooms?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 1 })
   @Min(0)
-  @Max(99)
+  @Max(50)
   bathrooms?: number;
 
+  @Transform(trimString)
   @IsString()
   @MinLength(3)
   @MaxLength(255)
   streetAddress!: string;
 
+  @Transform(trimString)
   @IsString()
   @MinLength(2)
   @MaxLength(100)
   city!: string;
 
+  @Transform(trimString)
   @IsString()
   @MinLength(2)
   @MaxLength(100)
   state!: string;
 
+  @Transform(trimString)
   @IsString()
   @MinLength(3)
   @MaxLength(20)
   postalCode!: string;
 
   @IsOptional()
+  @IsDateString({ strict: true })
+  preferredDate?: string;
+
+  @IsOptional()
+  @Matches(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+  preferredTime?: string;
+
+  @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(5000)
   notes?: string;
@@ -109,7 +129,10 @@ export class UpdateQuoteRequestDto extends PartialType(CreateQuoteRequestDto) {}
 @Injectable()
 /** Handle quote creation, ownership checks, and allowed lifecycle transitions. */
 export class QuoteRequestsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly emailService: EmailService,
+  ) {}
 
   /** List a customer's quotes newest-first, with the associated service. */
   async findCustomerQuotes(userId: string) {
@@ -130,7 +153,6 @@ export class QuoteRequestsService {
     if (!quote) {
       throw new NotFoundException('Quote request not found.');
     }
-
     if (!admin && (!userId || quote.userId !== userId)) {
       throw new NotFoundException('Quote request not found.');
     }
@@ -140,8 +162,14 @@ export class QuoteRequestsService {
 
   /** Resolve an active service and persist a normalized guest or account quote. */
   async create(dto: CreateQuoteRequestDto, userId?: string) {
-    const service = await this.resolveService(dto);
-    return this.prisma.quoteRequest.create({
+    const service = await this.prisma.service.findUnique({
+      where: { id: dto.serviceId },
+    });
+    if (!service || !service.isActive) {
+      throw new BadRequestException('The selected service is unavailable.');
+    }
+
+    const quote = await this.prisma.quoteRequest.create({
       data: {
         userId: userId ?? null,
         serviceId: service.id,
@@ -157,11 +185,38 @@ export class QuoteRequestsService {
         city: dto.city.trim(),
         state: dto.state.trim(),
         postalCode: dto.postalCode.trim(),
+        preferredDate: dto.preferredDate
+          ? new Date(`${dto.preferredDate}T00:00:00.000Z`)
+          : null,
+        preferredTime: dto.preferredTime
+          ? new Date(`1970-01-01T${dto.preferredTime}:00.000Z`)
+          : null,
         notes: dto.notes?.trim() || null,
-        status: 'PENDING',
       },
       include: { service: true },
     });
+
+    await this.emailService.notifyQuoteRequest({
+      customerName:
+        `${quote.customerFirstName} ${quote.customerLastName}`.trim(),
+      customerEmail: quote.customerEmail,
+      customerPhone: quote.customerPhone,
+      serviceName: quote.service.name,
+      propertyType: quote.propertyType,
+      squareFootage: quote.squareFootage,
+      bedrooms: quote.bedrooms,
+      bathrooms: quote.bathrooms?.toString() ?? null,
+      streetAddress: quote.streetAddress,
+      city: quote.city,
+      state: quote.state,
+      postalCode: quote.postalCode,
+      preferredDate: quote.preferredDate,
+      preferredTime: quote.preferredTime,
+      notes: quote.notes,
+      submittedAt: quote.createdAt,
+    });
+
+    return quote;
   }
 
   /** Mark a cancellable quote declined, using a guarded update against stale state. */
@@ -169,6 +224,11 @@ export class QuoteRequestsService {
     const quote = await this.prisma.quoteRequest.findUnique({ where: { id } });
     if (!quote) {
       throw new NotFoundException('Quote request not found.');
+    }
+    if (quote.archivedAt) {
+      throw new BadRequestException(
+        'Archived quote requests cannot be updated.',
+      );
     }
 
     if (!admin && (!userId || quote.userId !== userId)) {
@@ -184,7 +244,7 @@ export class QuoteRequestsService {
     // Compare the previously read status in the update to avoid overwriting a
     // concurrent transition performed by another request.
     const result = await this.prisma.quoteRequest.updateMany({
-      where: { id, status: quote.status },
+      where: { id, status: quote.status, archivedAt: null },
       data: { status: 'REJECTED' },
     });
     if (result.count === 0) {
@@ -208,6 +268,11 @@ export class QuoteRequestsService {
     const quote = await this.prisma.quoteRequest.findUnique({ where: { id } });
     if (!quote) {
       throw new NotFoundException('Quote request not found.');
+    }
+    if (quote.archivedAt) {
+      throw new BadRequestException(
+        'Archived quote requests cannot be updated.',
+      );
     }
 
     if (!admin && (!userId || quote.userId !== userId)) {
@@ -237,7 +302,7 @@ export class QuoteRequestsService {
     }
 
     const result = await this.prisma.quoteRequest.updateMany({
-      where: { id, status: currentStatus },
+      where: { id, status: currentStatus, archivedAt: null },
       data: { status: dto.status },
     });
     if (result.count === 0) {
@@ -257,7 +322,7 @@ export class QuoteRequestsService {
     email?: string;
     serviceId?: string;
   }) {
-    const where: Record<string, any> = {};
+    const where: Record<string, any> = { archivedAt: null };
 
     if (filters?.status) {
       where.status = filters.status;
@@ -293,38 +358,5 @@ export class QuoteRequestsService {
         },
       },
     });
-  }
-
-  /** Resolve either an active service ID or an active service name from the request. */
-  private async resolveService(dto: CreateQuoteRequestDto) {
-    if (dto.serviceId) {
-      const service = await this.prisma.service.findUnique({
-        where: { id: dto.serviceId },
-      });
-      if (!service || !service.isActive) {
-        throw new BadRequestException('The selected service is unavailable.');
-      }
-      return service;
-    }
-
-    if (dto.service) {
-      const service = await this.prisma.service.findFirst({
-        where: {
-          name: {
-            equals: dto.service.trim(),
-            mode: 'insensitive',
-          },
-          isActive: true,
-        },
-      });
-
-      if (!service) {
-        throw new BadRequestException('The selected service is unavailable.');
-      }
-
-      return service;
-    }
-
-    throw new BadRequestException('A valid service is required.');
   }
 }

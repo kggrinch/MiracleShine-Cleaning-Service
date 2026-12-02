@@ -47,7 +47,7 @@ async function submit() {
     <div class="mx-auto max-w-3xl">
       <p class="text-sm font-semibold uppercase tracking-[0.3em] text-primary">Have a question?</p>
       <h2 class="mt-2 text-2xl font-semibold text-slate-900">Send our team a message</h2>
-      <p class="mt-2 text-base leading-7 text-slate-700">This form stores your message for the team. It does not send an immediate email reply.</p>
+      <p class="mt-2 text-base leading-7 text-slate-700">Your message is saved for the team. An internal email notification may also be sent; this form does not send an immediate email reply.</p>
 
       <div v-if="submitted" class="mt-6 flex items-start gap-3 rounded-2xl bg-emerald-50 p-5 text-emerald-900" role="status">
         <CircleCheck class="mt-0.5 h-5 w-5 shrink-0" />

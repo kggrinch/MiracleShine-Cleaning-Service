@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../../../src/prisma/prisma.service.js';
+import { EmailService } from '../../../../src/modules/email/email.service.js';
 import { QuoteRequestsService } from '../../../../src/modules/quote-requests/quote-requests.service.js';
 
 const createPrismaMock = () => ({
@@ -24,14 +25,19 @@ const createPrismaMock = () => ({
 
 describe('QuoteRequestsService', () => {
   let prisma: ReturnType<typeof createPrismaMock>;
+  let emailService: { notifyQuoteRequest: jest.Mock };
   let service: QuoteRequestsService;
 
   beforeEach(async () => {
     prisma = createPrismaMock();
+    emailService = {
+      notifyQuoteRequest: jest.fn().mockResolvedValue(undefined),
+    };
     const module = await Test.createTestingModule({
       providers: [
         QuoteRequestsService,
         { provide: PrismaService, useValue: prisma },
+        { provide: EmailService, useValue: emailService },
       ],
     }).compile();
     service = module.get(QuoteRequestsService);
@@ -54,9 +60,31 @@ describe('QuoteRequestsService', () => {
       id: 'service-1',
       isActive: true,
     });
-    prisma.quoteRequest.create.mockResolvedValue({ id: 'quote-1' });
+    const createdQuote = {
+      id: 'quote-1',
+      customerFirstName: 'Ava',
+      customerLastName: 'Smith',
+      customerEmail: 'ava@example.com',
+      customerPhone: null,
+      service: { name: 'Residential Cleaning' },
+      propertyType: 'HOUSE',
+      squareFootage: null,
+      bedrooms: null,
+      bathrooms: null,
+      streetAddress: '1 Main St',
+      city: 'Seattle',
+      state: 'WA',
+      postalCode: '98101',
+      preferredDate: null,
+      preferredTime: null,
+      notes: null,
+      createdAt: new Date('2026-01-01T12:00:00.000Z'),
+    };
+    prisma.quoteRequest.create.mockResolvedValue(createdQuote);
 
-    await service.create(quoteDto, 'user-1');
+    await expect(service.create(quoteDto, 'user-1')).resolves.toBe(
+      createdQuote,
+    );
 
     expect(prisma.quoteRequest.create).toHaveBeenCalledWith({
       data: {
@@ -74,8 +102,83 @@ describe('QuoteRequestsService', () => {
         city: 'Seattle',
         state: 'WA',
         postalCode: '98101',
+        preferredDate: null,
+        preferredTime: null,
         notes: null,
-        status: 'PENDING',
+      },
+      include: { service: true },
+    });
+    expect(emailService.notifyQuoteRequest).toHaveBeenCalledWith({
+      customerName: 'Ava Smith',
+      customerEmail: 'ava@example.com',
+      customerPhone: null,
+      serviceName: 'Residential Cleaning',
+      propertyType: 'HOUSE',
+      squareFootage: null,
+      bedrooms: null,
+      bathrooms: null,
+      streetAddress: '1 Main St',
+      city: 'Seattle',
+      state: 'WA',
+      postalCode: '98101',
+      preferredDate: null,
+      preferredTime: null,
+      notes: null,
+      submittedAt: createdQuote.createdAt,
+    });
+  });
+
+  it('stores optional preferred date and time as UTC date-only/time values', async () => {
+    prisma.service.findUnique.mockResolvedValue({
+      id: 'service-1',
+      isActive: true,
+    });
+    prisma.quoteRequest.create.mockResolvedValue({
+      id: 'quote-1',
+      customerFirstName: 'Ava',
+      customerLastName: 'Smith',
+      customerEmail: 'ava@example.com',
+      customerPhone: null,
+      service: { name: 'Residential Cleaning' },
+      propertyType: 'HOUSE',
+      squareFootage: null,
+      bedrooms: null,
+      bathrooms: null,
+      streetAddress: '1 Main St',
+      city: 'Seattle',
+      state: 'WA',
+      postalCode: '98101',
+      preferredDate: new Date('2026-03-15T00:00:00.000Z'),
+      preferredTime: new Date('1970-01-01T09:30:00.000Z'),
+      notes: null,
+      createdAt: new Date('2026-01-01T12:00:00.000Z'),
+    });
+
+    await service.create({
+      ...quoteDto,
+      preferredDate: '2026-03-15',
+      preferredTime: '09:30',
+    });
+
+    expect(prisma.quoteRequest.create).toHaveBeenCalledWith({
+      data: {
+        userId: null,
+        serviceId: 'service-1',
+        customerFirstName: 'Ava',
+        customerLastName: 'Smith',
+        customerEmail: 'ava@example.com',
+        customerPhone: null,
+        propertyType: 'HOUSE',
+        squareFootage: null,
+        bedrooms: null,
+        bathrooms: null,
+        streetAddress: '1 Main St',
+        city: 'Seattle',
+        state: 'WA',
+        postalCode: '98101',
+        preferredDate: new Date('2026-03-15T00:00:00.000Z'),
+        preferredTime: new Date('1970-01-01T09:30:00.000Z'),
+        notes: null,
       },
       include: { service: true },
     });
@@ -93,7 +196,7 @@ describe('QuoteRequestsService', () => {
 
   it('rejects a quote without a service reference', async () => {
     await expect(
-      service.create({ ...quoteDto, serviceId: undefined }),
+      service.create({ ...quoteDto, serviceId: '' }),
     ).rejects.toThrow(BadRequestException);
   });
 
@@ -106,6 +209,32 @@ describe('QuoteRequestsService', () => {
       where: { userId: 'user-1' },
       orderBy: { createdAt: 'desc' },
       include: { service: true },
+    });
+  });
+
+  it('excludes archived quotes from the administrator list', async () => {
+    prisma.quoteRequest.findMany.mockResolvedValue([]);
+
+    await service.findAllAdmin();
+
+    expect(prisma.quoteRequest.findMany).toHaveBeenCalledWith({
+      where: { archivedAt: null },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        service: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
+            role: true,
+            isActive: true,
+            createdAt: true,
+          },
+        },
+      },
     });
   });
 
@@ -150,7 +279,7 @@ describe('QuoteRequestsService', () => {
     await service.cancel('quote-1', 'user-1');
 
     expect(prisma.quoteRequest.updateMany).toHaveBeenCalledWith({
-      where: { id: 'quote-1', status: 'PENDING' },
+      where: { id: 'quote-1', status: 'PENDING', archivedAt: null },
       data: { status: 'REJECTED' },
     });
   });

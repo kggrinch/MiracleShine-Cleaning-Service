@@ -14,11 +14,12 @@ NestJS REST API for the MiracleShine website.
 ## Modules
 
 - `auth`: registration, login, current-user lookup, optional authentication, and role guards
-- `users`: customer profile operations and protected administrator provisioning
+- `users`: account profile/password changes and protected administrator provisioning
 - `services`: public catalog and administrator catalog management
 - `quote-requests`: quote submission, ownership, cancellation, and lifecycle status
-- `contact-messages`: website submissions and administrator handling
+- `contact-messages`: website submissions and protected administrator handling
 - `reviews`: completed-quote reviews and administrator moderation
+- `archive`: scheduled archival and deletion of finalized records
 - `prisma`: PostgreSQL connection lifecycle
 
 ## Quote workflow
@@ -27,7 +28,14 @@ Quote requests use the existing statuses:
 
 `PENDING` -> `SENT` -> `REJECTED`
 
-Scheduling and walk-through arrangements are intentionally handled outside the application. The application stores quote requests and statuses only.
+Quote submissions may include an optional preferred date and time. These are
+customer preferences for follow-up only; they do not create an appointment,
+reserve a calendar slot, or confirm cleaning.
+
+Guests may submit without an account. When a valid bearer token is supplied,
+the request is associated with the account resolved by the optional auth guard;
+client-supplied ownership and status fields are ignored. Service IDs must refer
+to an active catalog service.
 
 ## Reviews
 
@@ -44,6 +52,16 @@ Copy `.env.example` to `.env` and configure:
 
 `JWT_SECRET` must be at least 32 bytes and must not use the placeholder value.
 
+## Change password
+
+`PATCH /api/v1/users/me/password` requires the caller's bearer JWT and accepts
+`currentPassword`, `newPassword`, and `confirmNewPassword`. The account ID comes
+from the verified token; customers must choose a password of at least 8
+characters and administrators at least 12. New passwords are bcrypt-hashed
+before the existing `users.password_hash` field is updated. Password changes
+do not revoke existing JWTs; sessions remain valid until their one-hour token
+expiration.
+
 For local Docker development:
 
 ```bash
@@ -56,3 +74,19 @@ For migrations:
 npx prisma generate
 npx prisma migrate deploy
 ```
+
+## Finalized record cleanup
+
+The backend runs a cleanup job daily at midnight UTC. Rejected quote requests,
+closed contact messages, and rejected reviews are archived after 30 days without
+a status change, then permanently deleted 90 days after archival. Archived
+records are excluded from active admin lists and approved public reviews.
+Pending, new, approved, and otherwise active records are not eligible.
+Admins can also view closed contact messages and archive one immediately; this
+starts its 90-day deletion retention period.
+
+Set `ARCHIVE_AFTER_DAYS` and `DELETE_ARCHIVED_AFTER_DAYS` to positive integer
+day counts to change the defaults. Docker Compose passes these settings to the
+backend. Database migrations run at startup, but the destructive demo seed is
+not run automatically; run `npx prisma db seed` manually only when replacing
+local demo data is intended.

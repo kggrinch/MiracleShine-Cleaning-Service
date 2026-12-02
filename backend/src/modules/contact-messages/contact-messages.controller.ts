@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -50,12 +51,12 @@ export class AdminContactMessagesController {
     private readonly contactMessagesService: ContactMessagesService,
   ) {}
 
-  /** GET /api/v1/admin/contact-messages — list all messages; admin bearer token required. */
+  /** GET /api/v1/admin/contact-messages — list active messages; admin bearer token required. */
   @Get('contact-messages')
   @UseGuards(AuthGuard, RolesGuard)
   @RequireRoles('ADMIN')
-  listAll() {
-    return this.contactMessagesService.findAll();
+  listAll(@Query('status') status?: string) {
+    return this.contactMessagesService.findAll(status);
   }
 
   /** PATCH /api/v1/admin/contact-messages/:id/status — update message status; admin bearer token required. */
@@ -67,5 +68,13 @@ export class AdminContactMessagesController {
     @Body() dto: UpdateContactMessageStatusDto,
   ) {
     return this.contactMessagesService.updateStatus(id, dto);
+  }
+
+  /** POST /api/v1/admin/contact-messages/:id/archive — archive a closed message; admin only. */
+  @Post('contact-messages/:id/archive')
+  @UseGuards(AuthGuard, RolesGuard)
+  @RequireRoles('ADMIN')
+  archiveClosed(@Param('id') id: string) {
+    return this.contactMessagesService.archiveClosed(id);
   }
 }

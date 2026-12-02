@@ -139,11 +139,15 @@ model QuoteRequest {
   state         String @db.VarChar(100)
   postalCode    String @map("postal_code") @db.VarChar(20)
 
+  preferredDate DateTime? @map("preferred_date") @db.Date
+  preferredTime DateTime? @map("preferred_time") @db.Time(6)
+
   notes String? @db.Text
 
-  status    QuoteStatus @default(PENDING)
-  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  status     QuoteStatus @default(PENDING)
+  archivedAt DateTime?   @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   service Service @relation(fields: [serviceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -152,6 +156,7 @@ model QuoteRequest {
   @@index([userId, createdAt], map: "idx_quotes_user_created")
   @@index([serviceId, createdAt], map: "idx_quotes_service_created")
   @@index([customerEmail], map: "idx_quotes_customer_email")
+  @@index([archivedAt], map: "idx_quotes_archived_at")
   @@map("quote_requests")
 }
 
@@ -170,14 +175,16 @@ model ContactMessage {
   subject      String  @db.VarChar(200)
   message      String  @db.Text
 
-  status    ContactMessageStatus @default(NEW)
-  createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  status     ContactMessageStatus @default(NEW)
+  archivedAt DateTime?            @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   @@index([status, createdAt], map: "idx_contact_messages_status_created")
   @@index([userId, createdAt], map: "idx_contact_messages_user_created")
+  @@index([archivedAt], map: "idx_contact_messages_archived_at")
   @@map("contact_messages")
 }
 
@@ -191,15 +198,17 @@ model Review {
   userId       String? @map("user_id") @db.Uuid
   customerName String? @map("customer_name") @db.VarChar(200)
 
-  rating    Int
-  comment   String?      @db.Text
-  status    ReviewStatus @default(PENDING)
-  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rating     Int
+  comment    String?      @db.Text
+  status     ReviewStatus @default(PENDING)
+  archivedAt DateTime?    @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   @@index([status, createdAt], map: "idx_reviews_status_created")
   @@index([userId, createdAt], map: "idx_reviews_user_created")
+  @@index([archivedAt], map: "idx_reviews_archived_at")
   @@map("reviews")
 }
