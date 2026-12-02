@@ -39,15 +39,19 @@ async function logout() {
 
 <template>
   <div class="min-h-screen bg-slate-50">
-    <header class="border-b border-slate-200 bg-white">
-      <div class="mx-auto flex max-w-[90rem] items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-        <RouterLink to="/" class="flex items-center gap-3" aria-label="MiracleShine Cleaning Service home">
-          <img src="/m_logo.png" alt="" class="h-10 w-32 rounded-lg object-cover" />
+    <header class="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-2 lg:px-8">
+        <RouterLink to="/" class="group flex min-w-0 items-center gap-3" aria-label="MiracleShine Cleaning Service home">
+          <img
+            src="/miracleshine-cleaning-service-modernized.svg"
+            alt="MiracleShine Cleaning Service"
+            class="h-auto w-44 max-w-full object-contain transition-transform duration-300 group-hover:scale-[1.02] sm:w-48 lg:w-40 xl:w-56"
+          />
           <span class="hidden border-l border-slate-200 pl-3 text-sm font-semibold text-slate-600 sm:block">
             {{ isAdmin ? 'Administrator portal' : 'Customer portal' }}
           </span>
         </RouterLink>
-        <div class="flex items-center gap-3">
+        <div class="flex w-full items-center justify-end gap-3 sm:w-auto">
           <span class="hidden text-sm text-slate-600 sm:inline">{{ currentUser?.firstName }} {{ currentUser?.lastName }}</span>
           <RouterLink to="/" class="text-sm font-medium text-primary hover:underline">Visit website</RouterLink>
           <button type="button" class="inline-flex items-center gap-2 rounded-full border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:border-primary hover:text-primary" @click="logout">
