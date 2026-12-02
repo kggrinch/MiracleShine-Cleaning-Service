@@ -43,7 +43,9 @@ Each review is an independent record owned optionally by an authenticated custom
 
 ## Setup
 
-Copy `.env.example` to `.env` and configure:
+`backend/.env.example` is for running the NestJS API directly on your host with local services. Docker Compose uses the root `.env.example` for local overrides and supplies container settings itself. Do not use either local template for demonstration or production credentials; configure those separately in the hosting services.
+
+When running the API directly on your host, copy `.env.example` to `.env` and configure:
 
 - `DATABASE_URL`
 - `PORT`
