@@ -43,7 +43,7 @@ Each review is an independent record owned optionally by an authenticated custom
 
 ## Setup
 
-`backend/.env.example` is for running the NestJS API directly on your host with local services. Docker Compose uses the root `.env.example` for local overrides and supplies container settings itself. Do not use either local template for demonstration or production credentials; configure those separately in the hosting services.
+`backend/.env.example` is for running the NestJS API directly on your host with local services. Its database URL matches the root Compose defaults and host-published PostgreSQL port `5433`. Docker Compose uses the root `.env.example` for local overrides and supplies container settings itself; it does not load `backend/.env`. Do not use either local template for demonstration or production credentials; configure those separately in the hosting services.
 
 When running the API directly on your host, copy `.env.example` to `.env` and configure:
 
@@ -53,6 +53,15 @@ When running the API directly on your host, copy `.env.example` to `.env` and co
 - `JWT_SECRET`
 
 `JWT_SECRET` must be at least 32 bytes and must not use the placeholder value.
+`CORS_ORIGIN` should list the local frontend origins. Archive and SMTP settings
+are optional; see the example file for local Mailpit defaults. The explicit
+Compose development seed reads `DEV_SEED_PASSWORD` from the root `.env`, not
+from `backend/.env`.
+
+The one-time `npm run admin:bootstrap` command also reads
+`ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`.
+Supply these only to that process; do not leave the administrator password in a
+long-lived environment file.
 
 ## Change password
 
@@ -89,6 +98,46 @@ starts its 90-day deletion retention period.
 
 Set `ARCHIVE_AFTER_DAYS` and `DELETE_ARCHIVED_AFTER_DAYS` to positive integer
 day counts to change the defaults. Docker Compose passes these settings to the
-backend. Database migrations run at startup, but the destructive demo seed is
-not run automatically; run `npx prisma db seed` manually only when replacing
-local demo data is intended.
+backend.
+
+## Sample data
+
+Compose applies checked-in migrations at backend startup, but never seeds data.
+To explicitly replace all development application data with the sample records,
+set `DEV_SEED_PASSWORD` in the ignored root `.env` file and run this from the
+repository root after the development Compose stack has started and applied
+migrations:
+
+```bash
+docker compose run --rm backend npm run seed:dev
+```
+
+This resets every row in `reviews`, `contact_messages`, `quote_requests`,
+`services`, and `users`. It checks `NODE_ENV`, `APP_ENV`, and `SEED_TARGET`, then
+checks the configured URL's host/name/user/port against the expected values
+and verifies the connected database name/user/port before making changes. It
+refuses to run unless its target is the local Compose database.
+
+For the separate demo database, fill in the ignored `.env.demo` with its
+demo-only database URL, expected Neon host/user, and `DEMO_SEED_PASSWORD`. If
+the file is absent, copy `demo.env.example` to `.env.demo` first without
+overwriting an existing configured file. Run from the `backend` directory with
+Node.js 22.6 or newer:
+
+```bash
+npm run seed:demo
+```
+
+The demo seed requires `APP_ENV=demo`, an explicit `SEED_TARGET=demo`, a Neon
+hostname, and the database name `miracleshine_demo`. The demo schema must
+already have been migrated; seeding does not run migrations. It also verifies
+the connected database name, user, and port. It never deletes records. On each
+run it upserts users by `admin@example.com`, `alex.morgan@example.com`,
+`jamie.taylor@example.com`, and `sam.jordan@example.com`; services by the nine
+names in `prisma/seed-data.ts`; quotes, messages, and the review by their fixed
+seed IDs. Matching sample records are refreshed, including user password
+hashes; all other records are left unchanged.
+
+Both commands require their own configured password, do not print credentials
+or account identifiers, and are manual operations only. Do not use either seed
+command with production credentials or a production database.

@@ -38,6 +38,12 @@ services:
         condition: service_started
     environment:
       NODE_ENV: development
+      APP_ENV: development
+      SEED_TARGET: development
+      SEED_EXPECTED_DATABASE_HOST: db
+      SEED_EXPECTED_DATABASE_NAME: ${POSTGRES_DB:-miracleshine}
+      SEED_EXPECTED_DATABASE_USER: ${POSTGRES_USER:-miracleshine}
+      DEV_SEED_PASSWORD: ${DEV_SEED_PASSWORD:-}
       DATABASE_URL: postgresql://${POSTGRES_USER:-miracleshine}:${POSTGRES_PASSWORD:-miracleshine_dev_password}@db:5432/${POSTGRES_DB:-miracleshine}?schema=public
       PORT: ${BACKEND_PORT:-3000}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
