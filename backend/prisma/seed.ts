@@ -238,13 +238,53 @@ async function main() {
     },
   });
 
+    await prisma.review.create({
+    data: {
+      userId: customer2.id,
+      customerName: "Jamie Taylor",
+      rating: 5,
+      comment: "Excellent service! The team was friendly, professional, and left everything spotless.",
+      status: "APPROVED",
+    },
+  });
+
   await prisma.review.create({
     data: {
-      userId: customer1.id,
-      customerName: "Alex Morgan",
-      rating: 5,
-      comment: "The team was professional and thorough.",
+      userId: customer3.id,
+      customerName: "Sam Jordan",
+      rating: 4,
+      comment: "Great experience overall. The cleaning was thorough, and the team paid attention to the details.",
       status: "APPROVED",
+    },
+  });
+
+  await prisma.review.create({
+    data: {
+      userId: null,
+      customerName: "Casey Brown",
+      rating: 5,
+      comment: "Very happy with the results. Everything looked fresh and clean, and the service was easy to arrange.",
+      status: "APPROVED",
+    },
+  });
+
+  await prisma.review.create({
+    data: {
+      userId: null,
+      customerName: "Morgan Lee",
+      rating: 3,
+      comment: "The cleaning was good, but a few areas needed additional attention. Overall, a decent experience.",
+      status: "PENDING",
+    },
+  });
+
+  await prisma.review.create({
+    data: {
+      userId: null,
+      customerName: "Jordan Davis",
+      rating: 2,
+      comment: "The service did not fully meet my expectations. Some areas were missed during the cleaning.",
+      status: "REJECTED",
     },
   });
 
