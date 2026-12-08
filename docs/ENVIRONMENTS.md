@@ -20,6 +20,12 @@ Do not overwrite a configured local file. If one is missing, use the relevant
 values from your secure configuration source. The examples do not contain
 production credentials. Never commit the ignored environment files.
 
+For Compose development, the root `.env.development` selects
+`MIRACLESHINE_ENV=development` and must use `host.docker.internal` in its
+database URL. Direct backend startup instead uses `backend/.env.development`
+with `localhost`. The root `.env.demonstration` remains configured for Compose,
+and direct backend startup uses `backend/.env.demonstration`.
+
 The named frontend and backend commands fail if their selected environment
 file is missing. Backend and Prisma commands also set an explicit environment
 marker and reject a database URL whose database, host, or port does not match
@@ -27,13 +33,14 @@ the selected environment.
 
 | Environment | Intended PostgreSQL database | Host use |
 | --- | --- | --- |
-| Development | `miracleshine_development` | Host-run backend uses `localhost:5432` |
+| Development | `miracleshine_development` | Host-run backend uses `localhost:5432`; Compose uses `host.docker.internal:5432` |
 | Demonstration | `miracleshine_demonstration` | Host-run backend uses `localhost:5432`; Compose uses `host.docker.internal:5432` |
 | Production | `miracleshine_production` | Current configuration uses `localhost:5432` |
 
-Docker Compose is demonstration-only and uses the root `.env.demonstration`.
-It does not create or start a PostgreSQL database. The backend container gets
-the demonstration environment marker explicitly.
+Docker Compose supports development and demonstration only. It does not
+create or start a PostgreSQL database. Development selects its marker from the
+root `.env.development`; demonstration defaults to its marker when the root
+`.env.demonstration` is used.
 
 ## Frontend
 
@@ -85,6 +92,8 @@ matching `backend/.env.<environment>` file. It fails if the file is absent.
 The environment runner sets `MIRACLESHINE_ENV` from the command name; the
 backend checks the selected database before connecting.
 
+Stop directly started frontend and backend processes with `Ctrl+C`.
+
 ## Prisma migration commands
 
 These commands must be run from `backend`. Migration status connects to the
@@ -120,25 +129,59 @@ refuses production. There is intentionally no production seed command. The
 development seed also replaces existing application records in the development
 database.
 
-## Docker Compose demonstration
+## Development database initialization and reset
 
-From the repository root:
+The development database must already exist. From `backend`, initialize its
+schema and test data with:
+
+```powershell
+npm run db:migrations:status:development
+npm run db:migrations:deploy:development
+npm run db:seed:development
+```
+
+To reset the development schema and repopulate it with the development seed,
+stop the application first, then run from `backend`:
+
+```powershell
+npm run db:reset:development
+```
+
+Prisma prompts before resetting. The command resets only
+`miracleshine_development`, reapplies its migrations, then runs the development
+seed. It deletes existing development data and must not be used to reset
+demonstration or production.
+
+## Docker Compose development and demonstration
+
+From the repository root, start the development stack:
+
+```powershell
+docker compose --env-file .env.development up --build
+```
+
+Stop it without deleting the named tooling volumes:
+
+```powershell
+docker compose --env-file .env.development down
+```
+
+The demonstration stack continues to use its existing environment file:
 
 ```powershell
 docker compose --env-file .env.demonstration up --build
 ```
 
-Compose requires the root demonstration environment file, points the backend
-container to the existing demonstration database, and no longer applies
-migrations automatically. Check and apply migrations explicitly with the
-demonstration Prisma commands above before starting, if needed. Compose startup
-does connect the application to that database. Stop it with `Ctrl+C`; do not
-use a volume-removal command as a database-management shortcut.
+Compose points the backend container to the selected existing database and
+does not apply migrations or seed data automatically. Initialize or reset the
+development database with the explicit commands above. Compose startup
+connects the application to its selected database. Do not use a volume-removal
+command as a database-management shortcut.
 
 ## Safe command boundaries
 
 The frontend development/build commands and `npm run build` compile assets
 without connecting to PostgreSQL. Starting the backend or Compose connects to
 the selected database. Prisma migration status connects read-only; migration
-deploy and either seed command modify their selected database. No migration,
+deploy, seed, and reset commands modify their selected database. No migration,
 seed, reset, or database command is run as part of this guide's setup.

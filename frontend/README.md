@@ -8,6 +8,9 @@ For the demonstration branch, run `npm run dev:demonstration`. It loads the
 root `.env.demonstration` file explicitly and uses its `VITE_API_BASE_URL`.
 Keep that value pointed at the demonstration API.
 
+For development startup and the matching backend/database commands, see the
+[environment guide](../docs/ENVIRONMENTS.md).
+
 ### Routes and access
 
 | Route                                                | Audience       | Purpose                                                                      |
@@ -81,7 +84,7 @@ npm install
 ### Compile and Hot-Reload for Development
 
 ```sh
-npm run dev
+npm run dev:development
 ```
 
 ### Type-Check, Compile and Minify for Production

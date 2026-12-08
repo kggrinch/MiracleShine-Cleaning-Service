@@ -46,6 +46,12 @@ Each review is an independent record owned optionally by an authenticated custom
 See the [environment commands guide](../docs/ENVIRONMENTS.md) for frontend and
 backend startup, migration, and seed commands for all three environments.
 
+For direct development startup, use `backend/.env.development` and run:
+
+```bash
+npm run start:development
+```
+
 For direct demonstration startup, use the ignored
 `backend/.env.demonstration` file and run:
 
@@ -59,31 +65,55 @@ Prisma safety check then require the selected environment's exact database,
 approved host, and port before connecting. This applies to development,
 demonstration, and production.
 
-For Docker Compose, run from the repository root with
-`docker compose --env-file .env.demonstration up --build`. The root
-demonstration environment URL must use `host.docker.internal` so the backend
-container reaches the host PostgreSQL server. Compose does not start a database
-container and does not apply migrations or seed data at startup. Check and
-apply demonstration migrations explicitly with
-`npm run db:migrations:status:demonstration` and
-`npm run db:migrations:deploy:demonstration` from `backend` when needed.
+For Docker Compose, select the environment file from the repository root:
+
+```bash
+docker compose --env-file .env.development up --build
+docker compose --env-file .env.demonstration up --build
+```
+
+The root development file selects the development marker and uses
+`host.docker.internal` for the database connection from the container; the
+backend development file uses `localhost` for direct startup. The root
+demonstration file continues to target the existing demonstration database.
+Compose does not start a database container or apply migrations or seed data at
+startup.
 
 The generic `.env.example` is a template, not a demonstration credential file.
 Never put production credentials in tracked files.
 
-## Database seeding
+## Database initialization and reset
 
-The seed commands are explicit and destructive: each replaces application
-records in its selected database. Run from `backend` only when that reset is
-intended:
+The development database must already exist. From `backend`, inspect and apply
+its existing migrations and seed test data:
 
 ```bash
+npm run db:migrations:status:development
+npm run db:migrations:deploy:development
 npm run db:seed:development
+```
+
+The seed command is destructive: it replaces application records in the
+selected database. To reset the development schema, reapply migrations, and
+run the configured development seed, stop the application first and run:
+
+```bash
+npm run db:reset:development
+```
+
+Prisma prompts before resetting. The command then explicitly runs the
+development seed. This deletes development data; the environment guard
+requires the development database target.
+
+The demonstration seed remains a separate explicit command:
+
+```bash
 npm run db:seed:demonstration
 ```
 
-The demonstration seed is limited to `miracleshine_demonstration`; there is no
-production seed command. See the environment guide for details and safeguards.
+It can reset demonstration data and is limited to
+`miracleshine_demonstration`. There is no production seed command. See the
+environment guide for safeguards and all environment-specific commands.
 
 ## Change password
 

@@ -15,8 +15,8 @@ services:
         condition: service_started
     environment:
       NODE_ENV: development
-      MIRACLESHINE_ENV: demonstration
-      DATABASE_URL: ${DATABASE_URL:?Run Docker Compose with --env-file .env.demonstration}
+      MIRACLESHINE_ENV: ${MIRACLESHINE_ENV:-demonstration}
+      DATABASE_URL: ${DATABASE_URL:?Run Docker Compose with --env-file .env.development or .env.demonstration}
       PORT: ${BACKEND_PORT:-3000}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
       JWT_SECRET: ${JWT_SECRET:-local-development-only-jwt-secret-change-me}

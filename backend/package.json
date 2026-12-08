@@ -19,6 +19,7 @@
     "start:production": "node --env-file=.env.production scripts/run-environment.mjs production dist/src/main.js",
     "db:migrations:status:development": "node --env-file=.env.development scripts/run-environment.mjs development ./node_modules/prisma/build/index.js migrate status",
     "db:migrations:deploy:development": "node --env-file=.env.development scripts/run-environment.mjs development ./node_modules/prisma/build/index.js migrate deploy",
+    "db:reset:development": "node --env-file=.env.development scripts/run-environment.mjs development ./node_modules/prisma/build/index.js migrate reset && node --env-file=.env.development scripts/run-environment.mjs development ./node_modules/prisma/build/index.js db seed",
     "db:migrations:status:demonstration": "node --env-file=.env.demonstration scripts/run-environment.mjs demonstration ./node_modules/prisma/build/index.js migrate status",
     "db:migrations:deploy:demonstration": "node --env-file=.env.demonstration scripts/run-environment.mjs demonstration ./node_modules/prisma/build/index.js migrate deploy",
     "db:migrations:status:production": "node --env-file=.env.production scripts/run-environment.mjs production ./node_modules/prisma/build/index.js migrate status",
