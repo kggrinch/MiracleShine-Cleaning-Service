@@ -1,25 +1,4 @@
 services:
-  db:
-    image: postgres:16
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-miracleshine}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-miracleshine_dev_password}
-      POSTGRES_DB: ${POSTGRES_DB:-miracleshine}
-    ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5433}:5433"
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_USER:-miracleshine} -d ${POSTGRES_DB:-miracleshine}",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   mailpit:
     image: axllent/mailpit:latest
     restart: unless-stopped
@@ -32,13 +11,12 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     depends_on:
-      db:
-        condition: service_healthy
       mailpit:
         condition: service_started
     environment:
       NODE_ENV: development
-      DATABASE_URL: postgresql://${POSTGRES_USER:-miracleshine}:${POSTGRES_PASSWORD:-miracleshine_dev_password}@db:5432/${POSTGRES_DB:-miracleshine}?schema=public
+      MIRACLESHINE_ENV: demonstration
+      DATABASE_URL: ${DATABASE_URL:?Run Docker Compose with --env-file .env.demonstration}
       PORT: ${BACKEND_PORT:-3000}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
       JWT_SECRET: ${JWT_SECRET:-local-development-only-jwt-secret-change-me}
@@ -56,7 +34,7 @@ services:
       - ./backend:/app
       - backend-node-modules:/app/node_modules
       - backend-generated:/app/generated
-    command: sh -c "npx prisma generate && npx prisma migrate deploy && npm run start:dev"
+    command: sh -c "npx prisma generate && npm run start:dev"
     ports:
       - "127.0.0.1:${BACKEND_PORT:-3000}:${BACKEND_PORT:-3000}"
 
@@ -74,7 +52,6 @@ services:
       - frontend-node-modules:/app/node_modules
 
 volumes:
-  postgres-data:
   backend-node-modules:
   backend-generated:
   frontend-node-modules:

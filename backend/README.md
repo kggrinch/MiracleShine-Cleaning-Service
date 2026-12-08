@@ -43,14 +43,47 @@ Each review is an independent record owned optionally by an authenticated custom
 
 ## Setup
 
-Copy `.env.example` to `.env` and configure:
+See the [environment commands guide](../docs/ENVIRONMENTS.md) for frontend and
+backend startup, migration, and seed commands for all three environments.
 
-- `DATABASE_URL`
-- `PORT`
-- `CORS_ORIGIN`
-- `JWT_SECRET`
+For direct demonstration startup, use the ignored
+`backend/.env.demonstration` file and run:
 
-`JWT_SECRET` must be at least 32 bytes and must not use the placeholder value.
+```bash
+npm run start:demonstration
+```
+
+The named backend and Prisma commands explicitly load their matching
+environment files. The environment runner sets `MIRACLESHINE_ENV`; the API and
+Prisma safety check then require the selected environment's exact database,
+approved host, and port before connecting. This applies to development,
+demonstration, and production.
+
+For Docker Compose, run from the repository root with
+`docker compose --env-file .env.demonstration up --build`. The root
+demonstration environment URL must use `host.docker.internal` so the backend
+container reaches the host PostgreSQL server. Compose does not start a database
+container and does not apply migrations or seed data at startup. Check and
+apply demonstration migrations explicitly with
+`npm run db:migrations:status:demonstration` and
+`npm run db:migrations:deploy:demonstration` from `backend` when needed.
+
+The generic `.env.example` is a template, not a demonstration credential file.
+Never put production credentials in tracked files.
+
+## Database seeding
+
+The seed commands are explicit and destructive: each replaces application
+records in its selected database. Run from `backend` only when that reset is
+intended:
+
+```bash
+npm run db:seed:development
+npm run db:seed:demonstration
+```
+
+The demonstration seed is limited to `miracleshine_demonstration`; there is no
+production seed command. See the environment guide for details and safeguards.
 
 ## Change password
 
@@ -61,19 +94,6 @@ characters and administrators at least 12. New passwords are bcrypt-hashed
 before the existing `users.password_hash` field is updated. Password changes
 do not revoke existing JWTs; sessions remain valid until their one-hour token
 expiration.
-
-For local Docker development:
-
-```bash
-docker compose up --build
-```
-
-For migrations:
-
-```bash
-npx prisma generate
-npx prisma migrate deploy
-```
 
 ## Finalized record cleanup
 
@@ -87,6 +107,4 @@ starts its 90-day deletion retention period.
 
 Set `ARCHIVE_AFTER_DAYS` and `DELETE_ARCHIVED_AFTER_DAYS` to positive integer
 day counts to change the defaults. Docker Compose passes these settings to the
-backend. Database migrations run at startup, but the destructive demo seed is
-not run automatically; run `npx prisma db seed` manually only when replacing
-local demo data is intended.
+backend.

@@ -3,6 +3,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { PrismaClient } from '../generated/prisma/client.js';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { assertEnvironmentDatabaseUrl } from '../src/config/environment-database.js';
 import { CreateAdminDto } from '../src/modules/users/users.service.js';
 import { bootstrapFirstAdmin } from '../src/modules/users/admin-bootstrap.js';
 
@@ -18,6 +19,7 @@ async function main() {
       'DATABASE_URL and all ADMIN_* bootstrap values are required.',
     );
   }
+  assertEnvironmentDatabaseUrl(databaseUrl, 'demonstration');
 
   const dto = plainToInstance(CreateAdminDto, {
     firstName,

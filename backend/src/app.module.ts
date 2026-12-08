@@ -15,7 +15,7 @@ import { ArchiveModule } from './modules/archive/archive.module.js';
 /** Root composition point for configuration, persistence, and feature modules. */
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
     ScheduleModule.forRoot(),
     PrismaModule,
     AuthModule,

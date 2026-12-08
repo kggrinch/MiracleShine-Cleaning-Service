@@ -1,11 +1,17 @@
 
-import "dotenv/config";
 import bcrypt from "bcrypt";
 import { PrismaClient } from "../generated/prisma/client.js";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { assertEnvironmentDatabaseUrl } from "../src/config/environment-database.js";
 
 // The seed is destructive: it replaces existing application records with a
-// predictable local demo dataset. Do not run it against production data.
+// predictable local dataset. It is not available in production.
+const environment = process.env.MIRACLESHINE_ENV;
+if (environment === "production") {
+  throw new Error("Seeding is disabled for production.");
+}
+assertEnvironmentDatabaseUrl(process.env.DATABASE_URL, environment);
+
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
 });

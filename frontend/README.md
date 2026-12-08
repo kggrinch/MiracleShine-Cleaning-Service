@@ -4,6 +4,10 @@
 
 The public site remains accessible without an account. Service cards, quote-form options, and published reviews are loaded from the NestJS API; if those requests fail, the UI shows an explicit error instead of presenting local sample content.
 
+For the demonstration branch, run `npm run dev:demonstration`. It loads the
+root `.env.demonstration` file explicitly and uses its `VITE_API_BASE_URL`.
+Keep that value pointed at the demonstration API.
+
 ### Routes and access
 
 | Route                                                | Audience       | Purpose                                                                      |
