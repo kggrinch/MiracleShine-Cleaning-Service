@@ -15,6 +15,9 @@
 
 ## Getting Started
 
+For provider configuration and production hosting instructions, see the
+[production deployment section](./docs/ENVIRONMENTS.md#production-deployment).
+
 ### Development environment
 
 See the [environment guide](./docs/ENVIRONMENTS.md) for direct and Docker

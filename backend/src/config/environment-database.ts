@@ -76,10 +76,22 @@ export function assertEnvironmentDatabaseUrl(
   }
 
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (
-    !target.hosts.has(hostname) ||
-    url.port !== target.port
-  ) {
+  const isNeonHost =
+    environment === 'production' &&
+    (hostname === 'neon.tech' || hostname.endsWith('.neon.tech'));
+
+  if (environment === 'production' && isNeonHost) {
+    if (url.port !== target.port) {
+      throw new Error(
+        'DATABASE_URL must use the configured production PostgreSQL port.',
+      );
+    }
+    if (url.searchParams.get('sslmode') !== 'require') {
+      throw new Error(
+        'Neon production DATABASE_URL must require SSL with sslmode=require.',
+      );
+    }
+  } else if (!target.hosts.has(hostname) || url.port !== target.port) {
     throw new Error(
       `DATABASE_URL must use the configured ${environment} PostgreSQL host and port.`,
     );

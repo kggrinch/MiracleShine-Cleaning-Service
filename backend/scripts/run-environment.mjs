@@ -19,6 +19,19 @@ if (command.length === 0) {
   process.exit(1);
 }
 
+if (
+  environment === 'production' &&
+  command.some((argument) => argument.includes('migrate'))
+) {
+  if (!process.env.DIRECT_DATABASE_URL) {
+    console.error(
+      'Production migration commands require DIRECT_DATABASE_URL.',
+    );
+    process.exit(1);
+  }
+  process.env.DATABASE_URL = process.env.DIRECT_DATABASE_URL;
+}
+
 const child = spawn(process.execPath, command, {
   env: {
     ...process.env,

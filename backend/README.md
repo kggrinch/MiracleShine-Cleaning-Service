@@ -111,6 +111,19 @@ It can reset demonstration data and is limited to
 `miracleshine_demonstration`. There is no production seed command. See the
 environment guide for safeguards and all environment-specific commands.
 
+## Production initialization
+
+Production migrations require a direct Neon URL in `DIRECT_DATABASE_URL` and
+must use `npm run db:migrations:deploy:production`. Production administrator
+bootstrap is a separate explicit command:
+
+```bash
+npm run admin:bootstrap:production
+```
+
+It requires production environment variables and refuses a production database
+with an existing administrator. It does not run automatically.
+
 ## Change password
 
 `PATCH /api/v1/users/me/password` requires the caller's bearer JWT and accepts

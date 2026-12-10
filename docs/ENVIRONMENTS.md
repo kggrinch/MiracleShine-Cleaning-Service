@@ -351,3 +351,101 @@ without connecting to PostgreSQL. Starting the backend or Compose connects to
 the selected database. Prisma migration status connects read-only; migration
 deploy, seed, and reset commands modify their selected database. No migration,
 seed, reset, or database command is run as part of this guide's setup.
+
+## Production deployment
+
+Production uses `MIRACLESHINE_ENV=production` and must target
+`miracleshine_production`. Do not run production initialization or migrations
+until the Neon database and provider environment variables have been verified.
+
+### Neon database
+
+Create a Neon project and database named `miracleshine_production`. Configure
+both a pooled connection for application traffic and a direct connection for
+Prisma migrations. Provider hosts may use `*.neon.tech`; both URLs must include
+`sslmode=require` and target port `5432`.
+
+Configure the provider environment variables:
+
+- `DATABASE_URL`: pooled Neon URL for runtime traffic.
+- `DIRECT_DATABASE_URL`: direct Neon URL for migration commands.
+- `MIRACLESHINE_ENV=production`
+
+Do not put provider credentials or real URLs in tracked files.
+
+### Render backend
+
+Use the repository root as the Render Docker build context and
+`backend/Dockerfile` as the Dockerfile path. Configure a Web Service with:
+
+- `MIRACLESHINE_ENV=production`
+- `DATABASE_URL` as the pooled Neon URL
+- `DIRECT_DATABASE_URL` as the direct Neon URL
+- `JWT_SECRET` as a long random server-only value
+- `CORS_ORIGIN` as the exact Cloudflare frontend origin or comma-separated origins
+- `PORT` if supplied or managed by Render
+- External `SMTP_*` and `ADMIN_NOTIFICATION_EMAIL` values
+
+Render does not need to run migrations or seeds automatically. Set the health
+check path to `/api/v1`. The image listens on `0.0.0.0` and uses the platform
+`PORT`.
+
+### Cloudflare Pages frontend
+
+Configure a Pages project with:
+
+- Root directory: `frontend`
+- Build command: `npm run build:production`
+- Build output: `dist`
+- `VITE_API_BASE_URL`: public backend base URL, for example the HTTPS Render URL
+
+`VITE_API_BASE_URL` must not include database, SMTP, JWT, or administrator
+credentials. The public `_redirects` fallback sends direct frontend route
+requests to `index.html`; external API requests remain independent.
+
+### Production Prisma migrations
+
+Run migration commands locally only after explicitly selecting the production
+environment and configuring the direct Neon URL:
+
+```powershell
+cd backend
+npm run db:migrations:status:production
+npm run db:migrations:deploy:production
+```
+
+The migration scripts require `DIRECT_DATABASE_URL` and refuse to continue
+unless it is valid and targets `miracleshine_production` with SSL. These
+commands use `migrate status` and `migrate deploy`; they do not reset or seed
+production.
+
+### Production administrator and default services
+
+After migrations and with a manually reviewed environment, provide the
+administrator values and run one explicit bootstrap command:
+
+```powershell
+cd backend
+npm run admin:bootstrap:production
+```
+
+It requires `MIRACLESHINE_ENV=production`, `DATABASE_URL`,
+`ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`.
+The command refuses to bootstrap if another administrator already exists.
+It does not run during backend startup.
+
+Restore or review default MiracleShine services through the existing
+administrator-only `POST /api/v1/admin/services/reset-defaults` endpoint after
+signing in. This endpoint upserts the canonical catalog and is not a demo seed.
+
+### SMTP, domains, and future deployments
+
+Configure external SMTP with `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`,
+`SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, and `ADMIN_NOTIFICATION_EMAIL`.
+Mailpit is local-only. Configure custom domains and HTTPS in provider
+dashboards, then update `CORS_ORIGIN` and `VITE_API_BASE_URL` to the final
+HTTPS origins.
+
+For future deployments, build and test locally, deploy only the application,
+apply committed Prisma migrations explicitly with the direct production URL,
+and never run a reset or demo/development seed in production.

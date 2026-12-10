@@ -22,6 +22,14 @@ describe('assertEnvironmentDatabaseUrl', () => {
       'production',
       'postgresql://demo:secret@localhost:5432/miracleshine_production?schema=public',
     ],
+    [
+      'production',
+      'postgresql://demo:secret@ep-example.us-east-2.aws.neon.tech:5432/miracleshine_production?sslmode=require',
+    ],
+    [
+      'production',
+      'postgresql://demo:secret@ep-example-pooler.us-east-2.aws.neon.tech:5432/miracleshine_production?sslmode=require',
+    ],
   ])('accepts the configured %s database', (environment, url) => {
     expect(() =>
       assertEnvironmentDatabaseUrl(url, environment),
@@ -38,6 +46,10 @@ describe('assertEnvironmentDatabaseUrl', () => {
     ['demonstration', 'postgresql://demo:secret@other-host:5432/miracleshine_demonstration'],
     ['demonstration', 'postgresql://demo:secret@localhost:5433/miracleshine_demonstration'],
     ['production', 'postgresql://demo:secret@localhost:5433/miracleshine_production'],
+    ['production', 'postgresql://demo:secret@ep-example.us-east-2.aws.neon.tech:5432/miracleshine_development?sslmode=require'],
+    ['production', 'postgresql://demo:secret@ep-example.us-east-2.aws.neon.tech:5432/miracleshine_demonstration?sslmode=require'],
+    ['production', 'postgresql://demo:secret@example.com:5432/miracleshine_production?sslmode=require'],
+    ['production', 'postgresql://demo:secret@ep-example.us-east-2.aws.neon.tech:5432/miracleshine_production'],
   ])('rejects an unsafe or invalid connection', (environment, url) => {
     expect(() =>
       assertEnvironmentDatabaseUrl(url, environment),
