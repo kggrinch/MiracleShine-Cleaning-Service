@@ -7,6 +7,10 @@ describe('assertEnvironmentDatabaseUrl', () => {
       'postgresql://demo:secret@localhost:5432/miracleshine_development?schema=public',
     ],
     [
+      'development',
+      'postgresql://demo:secret@host.docker.internal:5432/miracleshine_development?schema=public',
+    ],
+    [
       'demonstration',
       'postgresql://demo:secret@localhost:5432/miracleshine_demonstration?schema=public',
     ],

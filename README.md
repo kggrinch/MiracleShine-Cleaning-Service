@@ -15,6 +15,17 @@
 
 ## Getting Started
 
+### Development environment
+
+See the [environment guide](./docs/ENVIRONMENTS.md) for direct and Docker
+Compose development instructions, including Docker prerequisites, monitoring,
+stopping, rebuilding, and troubleshooting. To start the development Compose
+stack from the repository root:
+
+```bash
+docker compose --env-file .env.development up --build
+```
+
 ### Demonstration environment
 
 See the [environment guide](./docs/ENVIRONMENTS.md) for startup, migration,

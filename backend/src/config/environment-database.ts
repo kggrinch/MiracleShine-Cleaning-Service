@@ -1,7 +1,12 @@
 const DATABASE_TARGETS = {
   development: {
     database: 'miracleshine_development',
-    hosts: new Set(['localhost', '127.0.0.1', '::1']),
+    hosts: new Set([
+      'localhost',
+      '127.0.0.1',
+      '::1',
+      'host.docker.internal',
+    ]),
     port: '5432',
   },
   demonstration: {

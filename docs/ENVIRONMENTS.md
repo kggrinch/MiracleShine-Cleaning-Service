@@ -20,6 +20,12 @@ Do not overwrite a configured local file. If one is missing, use the relevant
 values from your secure configuration source. The examples do not contain
 production credentials. Never commit the ignored environment files.
 
+For Compose development, the root `.env.development` selects
+`MIRACLESHINE_ENV=development` and must use `host.docker.internal` in its
+database URL. Direct backend startup instead uses `backend/.env.development`
+with `localhost`. The root `.env.demonstration` remains configured for Compose,
+and direct backend startup uses `backend/.env.demonstration`.
+
 The named frontend and backend commands fail if their selected environment
 file is missing. Backend and Prisma commands also set an explicit environment
 marker and reject a database URL whose database, host, or port does not match
@@ -27,13 +33,14 @@ the selected environment.
 
 | Environment | Intended PostgreSQL database | Host use |
 | --- | --- | --- |
-| Development | `miracleshine_development` | Host-run backend uses `localhost:5432` |
+| Development | `miracleshine_development` | Host-run backend uses `localhost:5432`; Compose uses `host.docker.internal:5432` |
 | Demonstration | `miracleshine_demonstration` | Host-run backend uses `localhost:5432`; Compose uses `host.docker.internal:5432` |
 | Production | `miracleshine_production` | Current configuration uses `localhost:5432` |
 
-Docker Compose is demonstration-only and uses the root `.env.demonstration`.
-It does not create or start a PostgreSQL database. The backend container gets
-the demonstration environment marker explicitly.
+Docker Compose supports development and demonstration only. It does not
+create or start a PostgreSQL database. Development selects its marker from the
+root `.env.development`; demonstration defaults to its marker when the root
+`.env.demonstration` is used.
 
 ## Frontend
 
@@ -85,6 +92,8 @@ matching `backend/.env.<environment>` file. It fails if the file is absent.
 The environment runner sets `MIRACLESHINE_ENV` from the command name; the
 backend checks the selected database before connecting.
 
+Stop directly started frontend and backend processes with `Ctrl+C`.
+
 ## Prisma migration commands
 
 These commands must be run from `backend`. Migration status connects to the
@@ -120,25 +129,225 @@ refuses production. There is intentionally no production seed command. The
 development seed also replaces existing application records in the development
 database.
 
-## Docker Compose demonstration
+## Development database initialization and reset
 
-From the repository root:
+The development database must already exist. From `backend`, initialize its
+schema and test data with:
+
+```powershell
+npm run db:migrations:status:development
+npm run db:migrations:deploy:development
+npm run db:seed:development
+```
+
+To reset the development schema and repopulate it with the development seed,
+stop the application first, then run from `backend`:
+
+```powershell
+npm run db:reset:development
+```
+
+Prisma prompts before resetting. The command resets only
+`miracleshine_development`, reapplies its migrations, then runs the development
+seed. It deletes existing development data and must not be used to reset
+demonstration or production.
+
+## Docker Compose
+
+### Architecture
+
+Docker Compose runs the frontend, backend, and Mailpit containers. PostgreSQL
+does not run in Docker Compose: the host PostgreSQL server remains separate.
+Containerized backend services connect to the host database through
+`host.docker.internal`, while direct backend startup uses `localhost`.
+
+Development and demonstration use separate database names and separate root
+environment files:
+
+- Development: `.env.development`, targeting `miracleshine_development`
+- Demonstration: `.env.demonstration`, targeting `miracleshine_demonstration`
+
+Stopping or removing Compose containers does not delete either PostgreSQL
+database. Named Compose volumes cache backend/frontend dependencies and
+generated files; they are not PostgreSQL data volumes.
+
+### Prerequisites
+
+Install Docker Desktop and start its Docker Engine before using Compose.
+Verify that Docker is running:
+
+```powershell
+docker info
+docker version
+docker compose version
+```
+
+`docker info` should show a running Docker server. `docker version` and
+`docker compose version` confirm the installed client, engine, and Compose
+plugin versions.
+
+### Start the application
+
+Run all Compose commands from the repository root. First, confirm the services
+defined by the Compose file:
+
+```powershell
+docker compose config --services
+```
+
+The project currently defines `backend`, `frontend`, and `mailpit`.
+
+Start development and build or rebuild the application images first:
+
+```powershell
+docker compose --env-file .env.development up --build
+```
+
+Here, `up` creates or starts the Compose services, `--build` rebuilds their
+images before starting, and omitting `-d` keeps the logs attached to your
+terminal. Stop attached logs and containers with `Ctrl+C`.
+
+Start development in the background:
+
+```powershell
+docker compose --env-file .env.development up --build -d
+```
+
+`-d`, or `--detach`, starts the services in the background.
+
+Start the demonstration environment explicitly with its own environment file:
 
 ```powershell
 docker compose --env-file .env.demonstration up --build
 ```
 
-Compose requires the root demonstration environment file, points the backend
-container to the existing demonstration database, and no longer applies
-migrations automatically. Check and apply migrations explicitly with the
-demonstration Prisma commands above before starting, if needed. Compose startup
-does connect the application to that database. Stop it with `Ctrl+C`; do not
-use a volume-removal command as a database-management shortcut.
+The equivalent detached demonstration command is:
+
+```powershell
+docker compose --env-file .env.demonstration up --build -d
+```
+
+Do not start development and demonstration Compose stacks simultaneously
+unless you intentionally change their host ports or first stop the previous
+stack. The default published ports are the frontend on `5173`, backend on
+`3000`, SMTP on `1025`, and Mailpit's web interface on `8025`.
+
+Compose does not create a PostgreSQL database, apply migrations, or run the
+seed automatically. Initialize or change databases only with the explicit
+Prisma and seed commands documented earlier.
+
+### Monitor containers and logs
+
+List containers managed by the current Compose project:
+
+```powershell
+docker compose --env-file .env.development ps
+docker compose --env-file .env.development ps -a
+```
+
+Use `docker compose ps` to show active services and `docker compose ps -a` to
+include stopped containers. The Docker commands below are environment-neutral
+for listing containers:
+
+```powershell
+docker ps
+docker ps -a
+```
+
+View existing logs for all services:
+
+```powershell
+docker compose --env-file .env.development logs
+docker compose --env-file .env.demonstration logs
+```
+
+View logs for one service:
+
+```powershell
+docker compose --env-file .env.development logs backend
+docker compose --env-file .env.development logs frontend
+docker compose --env-file .env.development logs mailpit
+```
+
+Follow logs continuously by adding `-f`:
+
+```powershell
+docker compose --env-file .env.development logs -f
+docker compose --env-file .env.development logs -f backend
+```
+
+The same `logs` commands work with `--env-file .env.demonstration`.
+
+### Stop, restart, and remove containers
+
+Stop containers without removing them:
+
+```powershell
+docker compose --env-file .env.development stop
+```
+
+Restart containers that were stopped by `stop`:
+
+```powershell
+docker compose --env-file .env.development start
+```
+
+Use `restart` to stop and immediately start already-created services:
+
+```powershell
+docker compose --env-file .env.development restart
+docker compose --env-file .env.development restart backend
+```
+
+Stop containers and remove the Compose containers and project network:
+
+```powershell
+docker compose --env-file .env.development down
+```
+
+`stop` preserves containers, so `start` returns to the existing containers.
+`down` removes containers and the Compose network, but it preserves named
+Compose volumes. Repeating `up` recreates removed containers from the images
+and configuration.
+
+Do not use `docker compose down -v` as a routine stopping command. The `-v`
+option removes named volumes; it is not needed for application shutdown and
+must not be used as a database-management shortcut.
+
+The corresponding demonstration commands use
+`--env-file .env.demonstration`.
+
+### Rebuild after configuration or dependency changes
+
+Rebuild application images after changing Dockerfiles, package manifests,
+package-lock files, or other application build inputs:
+
+```powershell
+docker compose --env-file .env.development build
+docker compose --env-file .env.development build --no-cache
+```
+
+Use `--no-cache` for a clean image rebuild only when an ordinary rebuild does
+not pick up the intended change.
+
+Build and restart services in one foreground or detached command:
+
+```powershell
+docker compose --env-file .env.development up --build
+docker compose --env-file .env.development up --build -d
+```
+
+After changing only runtime environment variables, rebuild is usually
+unnecessary. Update the selected environment file and recreate the containers:
+
+```powershell
+docker compose --env-file .env.development up -d --force-recreate
+```
 
 ## Safe command boundaries
 
 The frontend development/build commands and `npm run build` compile assets
 without connecting to PostgreSQL. Starting the backend or Compose connects to
 the selected database. Prisma migration status connects read-only; migration
-deploy and either seed command modify their selected database. No migration,
+deploy, seed, and reset commands modify their selected database. No migration,
 seed, reset, or database command is run as part of this guide's setup.
