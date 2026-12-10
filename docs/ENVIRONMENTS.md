@@ -152,31 +152,197 @@ Prisma prompts before resetting. The command resets only
 seed. It deletes existing development data and must not be used to reset
 demonstration or production.
 
-## Docker Compose development and demonstration
+## Docker Compose
 
-From the repository root, start the development stack:
+### Architecture
+
+Docker Compose runs the frontend, backend, and Mailpit containers. PostgreSQL
+does not run in Docker Compose: the host PostgreSQL server remains separate.
+Containerized backend services connect to the host database through
+`host.docker.internal`, while direct backend startup uses `localhost`.
+
+Development and demonstration use separate database names and separate root
+environment files:
+
+- Development: `.env.development`, targeting `miracleshine_development`
+- Demonstration: `.env.demonstration`, targeting `miracleshine_demonstration`
+
+Stopping or removing Compose containers does not delete either PostgreSQL
+database. Named Compose volumes cache backend/frontend dependencies and
+generated files; they are not PostgreSQL data volumes.
+
+### Prerequisites
+
+Install Docker Desktop and start its Docker Engine before using Compose.
+Verify that Docker is running:
+
+```powershell
+docker info
+docker version
+docker compose version
+```
+
+`docker info` should show a running Docker server. `docker version` and
+`docker compose version` confirm the installed client, engine, and Compose
+plugin versions.
+
+### Start the application
+
+Run all Compose commands from the repository root. First, confirm the services
+defined by the Compose file:
+
+```powershell
+docker compose config --services
+```
+
+The project currently defines `backend`, `frontend`, and `mailpit`.
+
+Start development and build or rebuild the application images first:
 
 ```powershell
 docker compose --env-file .env.development up --build
 ```
 
-Stop it without deleting the named tooling volumes:
+Here, `up` creates or starts the Compose services, `--build` rebuilds their
+images before starting, and omitting `-d` keeps the logs attached to your
+terminal. Stop attached logs and containers with `Ctrl+C`.
+
+Start development in the background:
 
 ```powershell
-docker compose --env-file .env.development down
+docker compose --env-file .env.development up --build -d
 ```
 
-The demonstration stack continues to use its existing environment file:
+`-d`, or `--detach`, starts the services in the background.
+
+Start the demonstration environment explicitly with its own environment file:
 
 ```powershell
 docker compose --env-file .env.demonstration up --build
 ```
 
-Compose points the backend container to the selected existing database and
-does not apply migrations or seed data automatically. Initialize or reset the
-development database with the explicit commands above. Compose startup
-connects the application to its selected database. Do not use a volume-removal
-command as a database-management shortcut.
+The equivalent detached demonstration command is:
+
+```powershell
+docker compose --env-file .env.demonstration up --build -d
+```
+
+Do not start development and demonstration Compose stacks simultaneously
+unless you intentionally change their host ports or first stop the previous
+stack. The default published ports are the frontend on `5173`, backend on
+`3000`, SMTP on `1025`, and Mailpit's web interface on `8025`.
+
+Compose does not create a PostgreSQL database, apply migrations, or run the
+seed automatically. Initialize or change databases only with the explicit
+Prisma and seed commands documented earlier.
+
+### Monitor containers and logs
+
+List containers managed by the current Compose project:
+
+```powershell
+docker compose --env-file .env.development ps
+docker compose --env-file .env.development ps -a
+```
+
+Use `docker compose ps` to show active services and `docker compose ps -a` to
+include stopped containers. The Docker commands below are environment-neutral
+for listing containers:
+
+```powershell
+docker ps
+docker ps -a
+```
+
+View existing logs for all services:
+
+```powershell
+docker compose --env-file .env.development logs
+docker compose --env-file .env.demonstration logs
+```
+
+View logs for one service:
+
+```powershell
+docker compose --env-file .env.development logs backend
+docker compose --env-file .env.development logs frontend
+docker compose --env-file .env.development logs mailpit
+```
+
+Follow logs continuously by adding `-f`:
+
+```powershell
+docker compose --env-file .env.development logs -f
+docker compose --env-file .env.development logs -f backend
+```
+
+The same `logs` commands work with `--env-file .env.demonstration`.
+
+### Stop, restart, and remove containers
+
+Stop containers without removing them:
+
+```powershell
+docker compose --env-file .env.development stop
+```
+
+Restart containers that were stopped by `stop`:
+
+```powershell
+docker compose --env-file .env.development start
+```
+
+Use `restart` to stop and immediately start already-created services:
+
+```powershell
+docker compose --env-file .env.development restart
+docker compose --env-file .env.development restart backend
+```
+
+Stop containers and remove the Compose containers and project network:
+
+```powershell
+docker compose --env-file .env.development down
+```
+
+`stop` preserves containers, so `start` returns to the existing containers.
+`down` removes containers and the Compose network, but it preserves named
+Compose volumes. Repeating `up` recreates removed containers from the images
+and configuration.
+
+Do not use `docker compose down -v` as a routine stopping command. The `-v`
+option removes named volumes; it is not needed for application shutdown and
+must not be used as a database-management shortcut.
+
+The corresponding demonstration commands use
+`--env-file .env.demonstration`.
+
+### Rebuild after configuration or dependency changes
+
+Rebuild application images after changing Dockerfiles, package manifests,
+package-lock files, or other application build inputs:
+
+```powershell
+docker compose --env-file .env.development build
+docker compose --env-file .env.development build --no-cache
+```
+
+Use `--no-cache` for a clean image rebuild only when an ordinary rebuild does
+not pick up the intended change.
+
+Build and restart services in one foreground or detached command:
+
+```powershell
+docker compose --env-file .env.development up --build
+docker compose --env-file .env.development up --build -d
+```
+
+After changing only runtime environment variables, rebuild is usually
+unnecessary. Update the selected environment file and recreate the containers:
+
+```powershell
+docker compose --env-file .env.development up -d --force-recreate
+```
 
 ## Safe command boundaries
 

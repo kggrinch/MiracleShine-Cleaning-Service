@@ -65,19 +65,15 @@ Prisma safety check then require the selected environment's exact database,
 approved host, and port before connecting. This applies to development,
 demonstration, and production.
 
-For Docker Compose, select the environment file from the repository root:
-
-```bash
-docker compose --env-file .env.development up --build
-docker compose --env-file .env.demonstration up --build
-```
-
 The root development file selects the development marker and uses
 `host.docker.internal` for the database connection from the container; the
 backend development file uses `localhost` for direct startup. The root
 demonstration file continues to target the existing demonstration database.
 Compose does not start a database container or apply migrations or seed data at
 startup.
+
+For start, stop, logs, rebuild, and container monitoring commands, use the
+[Docker Compose section](../docs/ENVIRONMENTS.md#docker-compose).
 
 The generic `.env.example` is a template, not a demonstration credential file.
 Never put production credentials in tracked files.
