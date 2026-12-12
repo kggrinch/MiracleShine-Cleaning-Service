@@ -21,20 +21,37 @@ describe('resolveCorsOrigins', () => {
     expect(() => resolveCorsOrigins('production', undefined)).toThrow(
       'CORS_ORIGIN is required',
     );
-  });
-
-  it('rejects wildcard CORS in production', () => {
-    expect(() => resolveCorsOrigins('production', '*')).toThrow(
-      'CORS_ORIGIN must not contain a wildcard',
+    expect(() => resolveCorsOrigins('production', ' , ')).toThrow(
+      'CORS_ORIGIN is required',
     );
   });
 
-  it('allows explicit production origins', () => {
+  it.each([
+    '*',
+    'https://*.example.com',
+    'https://example.com/path',
+    'https://example.com?next=/',
+    'https://example.com#fragment',
+    'not a url',
+    '/relative/path',
+    'ftp://example.com',
+    ' https://example.com',
+    'https://example.com ',
+    'https://example.com, https://other.example.com',
+  ])('rejects invalid production origin configuration: %s', (value) => {
+    expect(() => resolveCorsOrigins('production', value)).toThrow();
+  });
+
+  it('allows valid HTTPS and HTTP production origins', () => {
     expect(
       resolveCorsOrigins(
         'production',
-        'https://example.com,https://www.example.com',
+        'https://example.com,https://www.example.com/,http://localhost:4173',
       ),
-    ).toEqual(['https://example.com', 'https://www.example.com']);
+    ).toEqual([
+      'https://example.com',
+      'https://www.example.com',
+      'http://localhost:4173',
+    ]);
   });
 });

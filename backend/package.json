@@ -29,6 +29,7 @@
     "db:seed:demonstration": "node --env-file=.env.demonstration scripts/run-environment.mjs demonstration ./node_modules/prisma/build/index.js db seed",
     "admin:bootstrap": "node --env-file=.env.demonstration scripts/run-environment.mjs demonstration ./node_modules/tsx/dist/cli.mjs scripts/bootstrap-admin.ts",
     "admin:bootstrap:production": "node --env-file=.env.production scripts/run-environment.mjs production ./node_modules/tsx/dist/cli.mjs scripts/bootstrap-admin-production.ts",
+    "admin:bootstrap:services:production": "node --env-file=.env.production scripts/run-environment.mjs production ./node_modules/tsx/dist/cli.mjs scripts/bootstrap-services-production.ts",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "jest",
     "test:watch": "jest --watch",

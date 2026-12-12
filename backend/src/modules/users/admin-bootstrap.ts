@@ -17,7 +17,7 @@ export async function bootstrapFirstAdmin(
   const passwordHash = await bcrypt.hash(dto.password, 12);
 
   return prisma.$transaction(async (transaction) => {
-    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(${ADMIN_BOOTSTRAP_LOCK_ID})`;
+    await transaction.$executeRaw`SELECT pg_advisory_xact_lock(${ADMIN_BOOTSTRAP_LOCK_ID})`;
 
     const adminCount = await transaction.user.count({
       where: { role: 'ADMIN' },

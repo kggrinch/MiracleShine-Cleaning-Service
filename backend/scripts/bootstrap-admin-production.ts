@@ -51,8 +51,17 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  const detail =
-    error instanceof Error ? error.message : 'Unknown bootstrap error';
-  console.error(`Production administrator bootstrap failed: ${detail}`);
+  const errorName = error instanceof Error ? error.name : '';
+  const category =
+    errorName === 'ConflictException'
+      ? 'administrator conflict'
+      : errorName === 'PrismaClientInitializationError'
+        ? 'database connection failure'
+        : errorName === 'PrismaClientKnownRequestError'
+          ? 'database operation failure'
+          : 'configuration or validation failure';
+  console.error(
+    `Production administrator bootstrap failed (${category}). Check the local production configuration and administrator requirements.`,
+  );
   process.exitCode = 1;
 });

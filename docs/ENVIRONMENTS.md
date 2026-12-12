@@ -362,14 +362,21 @@ until the Neon database and provider environment variables have been verified.
 
 Create a Neon project and database named `miracleshine_production`. Configure
 both a pooled connection for application traffic and a direct connection for
-Prisma migrations. Provider hosts may use `*.neon.tech`; both URLs must include
-`sslmode=require` and target port `5432`.
+Prisma migrations. Both URLs must use an approved Neon PostgreSQL hostname,
+require `sslmode=require`, and target port `5432`.
 
-Configure the provider environment variables:
+Configure these **runtime** environment variables in Render:
 
 - `DATABASE_URL`: pooled Neon URL for runtime traffic.
-- `DIRECT_DATABASE_URL`: direct Neon URL for migration commands.
+- `NEON_ALLOWED_HOST`: exact Neon hostname allowlist. Include both pooled and
+  direct hostnames, comma-separated without spaces if they differ.
 - `MIRACLESHINE_ENV=production`
+- `JWT_SECRET`, `CORS_ORIGIN`, and the required SMTP settings.
+
+`DIRECT_DATABASE_URL` is migration-only. Supply it when running explicit
+production migration commands; normal backend runtime does not require it.
+Each hostname in `NEON_ALLOWED_HOST` must be a valid Neon endpoint and must
+exactly match the hostname in the URL being checked.
 
 Do not put provider credentials or real URLs in tracked files.
 
@@ -380,11 +387,14 @@ Use the repository root as the Render Docker build context and
 
 - `MIRACLESHINE_ENV=production`
 - `DATABASE_URL` as the pooled Neon URL
-- `DIRECT_DATABASE_URL` as the direct Neon URL
+- `NEON_ALLOWED_HOST` with the exact pooled and direct Neon hostnames
 - `JWT_SECRET` as a long random server-only value
 - `CORS_ORIGIN` as the exact Cloudflare frontend origin or comma-separated origins
 - `PORT` if supplied or managed by Render
 - External `SMTP_*` and `ADMIN_NOTIFICATION_EMAIL` values
+
+Do not configure `DIRECT_DATABASE_URL` as a mandatory runtime variable. It is
+needed only for explicit migration commands.
 
 Render does not need to run migrations or seeds automatically. Set the health
 check path to `/api/v1`. The image listens on `0.0.0.0` and uses the platform
@@ -415,9 +425,12 @@ npm run db:migrations:deploy:production
 ```
 
 The migration scripts require `DIRECT_DATABASE_URL` and refuse to continue
-unless it is valid and targets `miracleshine_production` with SSL. These
-commands use `migrate status` and `migrate deploy`; they do not reset or seed
-production.
+unless it is valid and targets `miracleshine_production` with SSL and a host
+listed in `NEON_ALLOWED_HOST`. If pooled and direct URLs use different Neon
+hostnames, allowlist both exact hosts. These commands use `migrate status` and
+`migrate deploy`; they do not reset or seed production. The direct URL may be
+provided temporarily in the PowerShell session running the commands rather
+than stored in Render's runtime configuration.
 
 ### Production administrator and default services
 
@@ -449,3 +462,367 @@ HTTPS origins.
 For future deployments, build and test locally, deploy only the application,
 apply committed Prisma migrations explicitly with the direct production URL,
 and never run a reset or demo/development seed in production.
+
+## Local production-mode testing
+
+This walkthrough runs the compiled backend and production-built frontend
+against the existing local PostgreSQL database `miracleshine_production`. It
+does not deploy the application. Do not continue if either production database
+URL points to Neon or another remote host; the database commands below must
+target `localhost` only.
+
+The project has no root `package.json`. Run backend commands from `backend`,
+frontend commands from `frontend`, and root checks from the repository root.
+
+### Phase 1: Verify the project and working tree
+
+**Directory:** project root
+
+```powershell
+git branch --show-current
+git status --short
+```
+
+The branch command should print `production`; status should be empty for a
+clean working tree. Review any listed changes and preserve your work. These are
+read-only Git commands.
+
+### Phase 2: Check local tools and PostgreSQL
+
+**Directory:** any PowerShell directory
+
+```powershell
+node --version
+npm --version
+Get-Service | Where-Object { $_.Name -like 'postgres*' } | Select-Object Name, Status
+psql --version
+```
+
+Use a Node version supported by the frontend (`22.18+` or `24.12+`). The
+PostgreSQL service should show `Running`, and `psql --version` should report
+the installed client. If the service is stopped, start the local PostgreSQL
+service using Windows Services or your normal local procedure. Do not use
+Neon or another remote database for this walkthrough.
+
+### Phase 3: Confirm production URLs target only localhost
+
+The following checks print only host, port, database name, and API host/port;
+they do not print URL credentials.
+
+**Directory:** project root
+
+```powershell
+node --env-file=.env.production -e "const u=new URL(process.env.DATABASE_URL); const api=new URL(process.env.VITE_API_BASE_URL); const result={databaseHost:u.hostname,databasePort:u.port||'5432',database:decodeURIComponent(u.pathname.slice(1)),frontendApiHost:api.hostname,frontendApiPort:api.port||'80'}; console.log(result); if(result.databaseHost!=='localhost'||result.databasePort!=='5432'||result.database!=='miracleshine_production'||api.hostname!=='localhost'||api.port!=='3000') process.exit(1)"
+```
+
+Expected: database host `localhost`, port `5432`, database
+`miracleshine_production`, and frontend API host/port `localhost:3000`. Stop
+if any target differs.
+
+**Directory:** `backend`
+
+```powershell
+node --env-file=.env.production -e "const u=new URL(process.env.DATABASE_URL); const result={host:u.hostname,port:u.port||'5432',database:decodeURIComponent(u.pathname.slice(1))}; console.log(result); if(result.host!=='localhost'||result.port!=='5432'||result.database!=='miracleshine_production') process.exit(1)"
+```
+
+Expected: `localhost`, `5432`, and `miracleshine_production`.
+
+Verify that this local database exists:
+
+**Directory:** project root
+
+```powershell
+$dbUser = (node --env-file=.env.production -p "new URL(process.env.DATABASE_URL).username").Trim()
+psql -h localhost -p 5432 -U $dbUser -d postgres -W -v ON_ERROR_STOP=1 -c "SELECT datname FROM pg_database WHERE datname = 'miracleshine_production';"
+Remove-Variable dbUser
+```
+
+Enter the local PostgreSQL password only at the prompt. Success returns one
+row named `miracleshine_production`; no row means the database is absent. This
+is a read-only query. Do not use Prisma reset or `db push` to create it.
+
+### Phase 4: Validate local production variables
+
+**Directory:** `backend`
+
+```powershell
+node --env-file=.env.production -e "const u=new URL(process.env.DATABASE_URL); const result={environment:'production (selected by named scripts)',host:u.hostname,port:u.port||'5432',database:decodeURIComponent(u.pathname.slice(1)),jwtConfigured:Boolean(process.env.JWT_SECRET),corsOriginsConfigured:Boolean(process.env.CORS_ORIGIN?.trim())}; console.log(result); if(result.host!=='localhost'||result.port!=='5432'||result.database!=='miracleshine_production'||!result.jwtConfigured||!result.corsOriginsConfigured) process.exit(1)"
+```
+
+Expected: the local production database target and `true` for the JWT and CORS
+checks; no secret values are printed. The named backend and Prisma commands set
+`MIRACLESHINE_ENV=production`.
+
+The current local `backend/.env.production` does not define
+`DIRECT_DATABASE_URL` or administrator bootstrap values. The migration steps
+below set a temporary direct URL in the current PowerShell process from the
+verified local `DATABASE_URL`; administrator details are entered separately.
+Do not overwrite either production environment file.
+
+### Phase 5: Install dependencies if needed
+
+Skip these commands if dependencies are already installed and current.
+`npm ci` replaces the relevant `node_modules` directory using the lockfile.
+
+**Directory:** `backend`
+
+```powershell
+npm ci
+```
+
+Success generally ends with `added ... packages`.
+
+**Directory:** `frontend`
+
+```powershell
+npm ci
+```
+
+Success generally ends with `added ... packages`.
+
+### Phase 6: Generate Prisma Client if needed
+
+**Directory:** `backend`
+
+```powershell
+node --env-file=.env.production scripts/run-environment.mjs production ./node_modules/prisma/build/index.js generate
+```
+
+Success reports that Prisma Client was generated. Prisma validates the
+production URL, but generation does not connect to or modify the database. Do
+not substitute `prisma db push`.
+
+### Phase 7: Build the backend and frontend
+
+**Directory:** `backend`
+
+```powershell
+npm run build
+```
+
+The existing `build` script runs `nest build` and writes compiled output to
+`backend/dist`; there is no separate Nest production build script.
+
+**Directory:** `frontend`
+
+```powershell
+npm run build:production
+```
+
+This existing script type-checks and builds Vite in production mode, loading
+the root `.env.production`. Success reports assets under `frontend/dist`.
+`VITE_API_BASE_URL` is embedded at build time and must point to
+`http://localhost:3000` for this walkthrough. Never put database, SMTP, JWT,
+or administrator secrets in a `VITE_` variable.
+
+### Phase 8: Check and apply local production migrations
+
+Migration status reads the selected database. Migration deploy changes its
+schema by applying pending committed migrations. These commands must use the
+local `miracleshine_production` URL verified in Phase 3.
+
+Set and verify a temporary direct URL in the same PowerShell terminal that
+will run both migration commands:
+
+**Directory:** `backend`
+
+```powershell
+$env:DIRECT_DATABASE_URL = (node --env-file=.env.production -p "process.env.DATABASE_URL").Trim()
+node -e "const u=new URL(process.env.DIRECT_DATABASE_URL); const target={host:u.hostname,port:u.port||'5432',database:decodeURIComponent(u.pathname.slice(1))}; console.log(target); if(target.host!=='localhost'||target.port!=='5432'||target.database!=='miracleshine_production') process.exit(1)"
+```
+
+Expected: `localhost`, `5432`, and `miracleshine_production`. This keeps the
+already-configured local URL in process memory; it does not print the URL or
+edit an environment file.
+
+Check migration state:
+
+**Directory:** `backend`, same PowerShell terminal
+
+```powershell
+npm run db:migrations:status:production
+```
+
+This connects to the local database and reads migration status. Review the
+result; an up-to-date database commonly reports that the schema is current.
+
+Apply pending migrations only if needed:
+
+**Directory:** `backend`, same PowerShell terminal
+
+```powershell
+npm run db:migrations:deploy:production
+```
+
+This modifies the local production schema. It uses `DIRECT_DATABASE_URL`,
+sets `MIRACLESHINE_ENV=production`, and is protected by Prisma's exact
+database-name and approved-host checks. Success commonly reports no pending
+migrations or lists the migrations applied.
+
+Never run `prisma migrate reset`, `prisma db push`, development/demo seed
+commands, or production migrations while either URL points to Neon or another
+remote host. Clear the temporary URL when done:
+
+**Directory:** `backend`
+
+```powershell
+Remove-Item Env:DIRECT_DATABASE_URL
+```
+
+This normally produces no output and removes only the variable from that
+PowerShell process.
+
+### Phase 9: Create the initial production administrator, if needed
+
+Do this only after migrations and only if the local production database does
+not already have an administrator. The production-only bootstrap command
+connects to the local database and creates an administrator; it does not run
+automatically and refuses to create another administrator if one exists.
+
+Enter administrator details in the PowerShell terminal that will run the
+command. The password prompt is hidden.
+
+**Directory:** `backend`
+
+```powershell
+$env:ADMIN_FIRST_NAME = Read-Host "Administrator first name"
+$env:ADMIN_LAST_NAME = Read-Host "Administrator last name"
+$env:ADMIN_EMAIL = Read-Host "Administrator email"
+$securePassword = Read-Host "Administrator password (12-128 characters)" -AsSecureString
+$env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', $securePassword).Password
+npm run admin:bootstrap:production
+```
+
+The command loads `backend/.env.production`, requires the production marker,
+checks the database target, validates the administrator fields, hashes the
+password, and uses the existing first-administrator lock. Success reports
+that the initial administrator was created. Clear temporary values afterward:
+
+**Directory:** `backend`
+
+```powershell
+Remove-Item Env:ADMIN_FIRST_NAME, Env:ADMIN_LAST_NAME, Env:ADMIN_EMAIL, Env:ADMIN_PASSWORD
+Remove-Variable securePassword
+```
+
+These cleanup commands normally produce no output.
+
+### Phase 10: Initialize default services, if needed
+
+After migrations are applied, initialize the default production service
+catalog if needed. This dedicated command loads `backend/.env.production`,
+requires `MIRACLESHINE_ENV=production`, and applies the production database
+safety guard. It creates only missing default services; existing services are
+left unchanged. It does not create customers, quotes, messages, reviews, or
+other demonstration data, and it does not run automatically.
+
+Immediately before running the bootstrap, verify that the production
+environment file still points to the local database. This prints no URL
+credentials.
+
+**Directory:** `backend`
+
+```powershell
+node --env-file=.env.production -e "const u=new URL(process.env.DATABASE_URL); const result={host:u.hostname,port:u.port||'5432',database:decodeURIComponent(u.pathname.slice(1))}; console.log(result); if(result.host!=='localhost'||result.port!=='5432'||result.database!=='miracleshine_production') process.exit(1)"
+```
+
+Expected: `localhost`, `5432`, and `miracleshine_production`. Stop if any
+target differs.
+
+Run the bootstrap:
+
+**Directory:** `backend`
+
+```powershell
+npm run admin:bootstrap:services:production
+```
+
+Success reports how many default services were added. Running it again is
+safe: the database's unique service-name constraint and duplicate-skipping
+insert prevent duplicates, and existing descriptions, prices, categories,
+durations, and active states are not overwritten. The command modifies the
+local production database only when default services are missing.
+
+Do not use the administrator-only
+`POST /api/v1/admin/services/reset-defaults` endpoint for this initial setup:
+that separate action intentionally restores default values and can overwrite
+administrator edits.
+
+### Phase 11: Start the compiled backend
+
+Open a dedicated PowerShell terminal.
+
+**Directory:** `backend`
+
+```powershell
+npm run start:production
+```
+
+This existing script loads `backend/.env.production`, sets the production
+marker, starts `dist/src/main.js`, and connects to the configured database. It
+does not migrate, reset, or seed. Keep it running; stop it with **Ctrl+C**.
+
+### Phase 12: Serve the built frontend and test it
+
+Open a second PowerShell terminal and keep the backend running.
+
+**Directory:** `frontend`
+
+```powershell
+npm run preview:production
+```
+
+This existing script serves the production build, usually at
+`http://localhost:4173`; it does not rebuild. In a browser, open that address.
+Test public pages and administrator login. Since production seeding is
+disabled, register a local test customer before testing customer login;
+registration creates a row in the local production database. Refresh nested
+customer/admin routes and confirm API requests succeed without CORS errors.
+Stop the preview with **Ctrl+C**.
+
+The local backend configuration must include `http://localhost:4173` in
+`CORS_ORIGIN` for this preview origin.
+
+### Phase 13: Check the backend health endpoint
+
+**Directory:** any PowerShell directory, while the backend is running
+
+```powershell
+Invoke-RestMethod -Uri "http://localhost:3000/api/v1"
+```
+
+Expected response has `status` equal to `ok`. The handler is lightweight, but
+backend startup connects Prisma to the local production database.
+
+### Phase 14: Stop local testing
+
+Press **Ctrl+C** in each foreground backend/frontend terminal. This stops the
+application processes, not PostgreSQL, and does not delete database data.
+
+### Local production troubleshooting
+
+- **PostgreSQL connection failure:** confirm the local service is running,
+  Phase 3 reports `localhost:5432` and `miracleshine_production`, and the
+  database exists. If `psql` is unavailable, use the PostgreSQL CLI tools or
+  your local database administration tool.
+- **Database guard error:** require the exact database name and local host;
+  for migrations, confirm `DIRECT_DATABASE_URL` is the same local target.
+- **Missing variables:** backend needs `DATABASE_URL`, `JWT_SECRET`, and
+  `CORS_ORIGIN`; migrations need `DIRECT_DATABASE_URL`; bootstrap needs all
+  `ADMIN_*` values; frontend build needs root `.env.production` and
+  `VITE_API_BASE_URL`.
+- **Prisma generation failure:** run from `backend`, install dependencies if
+  needed, and confirm the local production URL is configured.
+- **Backend build failure:** run `npm ci` and `npm run build` in `backend`;
+  resolve compiler errors before starting.
+- **Frontend API failure:** confirm root `.env.production` has
+  `VITE_API_BASE_URL=http://localhost:3000`, rebuild, and confirm the backend
+  is running.
+- **CORS failure:** confirm `backend/.env.production` includes
+  `http://localhost:4173` and restart the backend after changes.
+- **Port conflict:** defaults are backend `3000` and preview `4173`; keep the
+  API URL and CORS origins consistent if using different ports.
+- **Missing administrator/services:** use only the production bootstrap
+  command against the verified local database. If default services are absent,
+  use the admin-only endpoint; it upserts and may overwrite default fields.
+  Do not use development or demonstration seeds.

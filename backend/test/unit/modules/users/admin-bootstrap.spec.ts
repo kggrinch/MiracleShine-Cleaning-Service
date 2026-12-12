@@ -14,61 +14,85 @@ describe('bootstrapFirstAdmin', () => {
     password: 'LongAdminPassword123!',
   };
 
-  function createSerializedDatabase() {
+  function createSerializedDatabase(failCreate = false) {
     let adminCount = 0;
-    let transactionQueue = Promise.resolve();
+    let lockQueue = Promise.resolve();
     const calls: string[] = [];
-    const transaction = {
-      $queryRaw: (strings: TemplateStringsArray, ...values: number[]) => {
-        void strings;
-        void values;
-        calls.push('lock');
-        return Promise.resolve([]);
-      },
-      user: {
-        count: () => {
-          calls.push('count');
-          return Promise.resolve(adminCount);
+    const lockQueries: Array<{ sql: string; values: number[] }> = [];
+    const createTransaction = () => {
+      let releaseLock: (() => void) | undefined;
+      let adminCountAtLock: number | undefined;
+      return {
+        transaction: {
+          $executeRaw: async (
+            strings: TemplateStringsArray,
+            ...values: number[]
+          ) => {
+            calls.push('lock');
+            lockQueries.push({ sql: strings.join('?'), values });
+            const previousLock = lockQueue;
+            let unlock!: () => void;
+            lockQueue = new Promise<void>((resolve) => {
+              unlock = resolve;
+            });
+            await previousLock;
+            releaseLock = unlock;
+            adminCountAtLock = adminCount;
+            return 1;
+          },
+          user: {
+            count: () => {
+              calls.push('count');
+              return Promise.resolve(adminCount);
+            },
+            findUnique: () => Promise.resolve(null),
+            create: (args: {
+              data: {
+                firstName: string;
+                lastName: string;
+                email: string;
+                passwordHash: string;
+                role: 'ADMIN';
+              };
+            }) => {
+              calls.push('create');
+              adminCount += 1;
+              if (failCreate) {
+                return Promise.reject(new Error('simulated create failure'));
+              }
+              return Promise.resolve({ id: 'admin-1', ...args.data });
+            },
+          },
         },
-        findUnique: () => Promise.resolve(null),
-        create: (args: {
-          data: {
-            firstName: string;
-            lastName: string;
-            email: string;
-            passwordHash: string;
-            role: 'ADMIN';
-          };
-        }) => {
-          calls.push('create');
-          adminCount += 1;
-          return Promise.resolve({ id: 'admin-1', ...args.data });
+        rollback: () => {
+          if (adminCountAtLock !== undefined) {
+            adminCount = adminCountAtLock;
+          }
         },
-      },
+        releaseLock: () => releaseLock?.(),
+      };
     };
     const database = {
       $transaction: async <T>(
-        callback: (tx: typeof transaction) => Promise<T>,
+        callback: (tx: ReturnType<typeof createTransaction>['transaction']) => Promise<T>,
       ): Promise<T> => {
-        const previousTransaction = transactionQueue;
-        let releaseTransaction!: () => void;
-        transactionQueue = new Promise<void>((resolve) => {
-          releaseTransaction = resolve;
-        });
-        await previousTransaction;
+        const tx = createTransaction();
         try {
-          return await callback(transaction);
+          return await callback(tx.transaction);
+        } catch (error) {
+          tx.rollback();
+          throw error;
         } finally {
-          releaseTransaction();
+          tx.releaseLock();
         }
       },
     } as unknown as Pick<PrismaClient, '$transaction'>;
 
-    return { database, calls };
+    return { database, calls, lockQueries, getAdminCount: () => adminCount };
   }
 
-  it('creates only the first admin and rejects repeated bootstrap attempts', async () => {
-    const { database, calls } = createSerializedDatabase();
+  it('acquires the transaction advisory lock and creates the first admin', async () => {
+    const { database, calls, lockQueries } = createSerializedDatabase();
 
     const result = await bootstrapFirstAdmin(database, dto);
 
@@ -77,7 +101,19 @@ describe('bootstrapFirstAdmin', () => {
       email: 'morgan@example.com',
     });
     expect(result.passwordHash).not.toBe(dto.password);
+    expect(lockQueries).toEqual([
+      {
+        sql: 'SELECT pg_advisory_xact_lock(?)',
+        values: [748392615],
+      },
+    ]);
     expect(calls.slice(0, 3)).toEqual(['lock', 'count', 'create']);
+  });
+
+  it('rejects bootstrap when an administrator already exists', async () => {
+    const { database } = createSerializedDatabase();
+
+    await bootstrapFirstAdmin(database, dto);
     await expect(bootstrapFirstAdmin(database, dto)).rejects.toThrow(
       ConflictException,
     );
@@ -98,5 +134,15 @@ describe('bootstrapFirstAdmin', () => {
       results.filter((result) => result.status === 'rejected'),
     ).toHaveLength(1);
     expect(calls.filter((call) => call === 'create')).toHaveLength(1);
+  });
+
+  it('rolls back database state when administrator creation fails', async () => {
+    const { database, getAdminCount } = createSerializedDatabase(true);
+
+    await expect(bootstrapFirstAdmin(database, dto)).rejects.toThrow(
+      'simulated create failure',
+    );
+
+    expect(getAdminCount()).toBe(0);
   });
 });

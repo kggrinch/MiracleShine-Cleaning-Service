@@ -28,6 +28,25 @@ const DATABASE_TARGETS = {
 
 type Environment = keyof typeof DATABASE_TARGETS;
 
+function isValidNeonHostname(hostname: string): boolean {
+  const labels = hostname.split('.');
+  const projectLabel = labels[0];
+  const regionLabels = labels.slice(1, -3);
+  const validDnsLabel = (label: string) =>
+    label.length <= 63 &&
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label);
+
+  return (
+    hostname.length <= 253 &&
+    labels.length >= 5 &&
+    labels.slice(-3).join('.') === 'aws.neon.tech' &&
+    projectLabel.length <= 63 &&
+    /^ep-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(projectLabel) &&
+    regionLabels.length > 0 &&
+    regionLabels.every(validDnsLabel)
+  );
+}
+
 function isEnvironment(value: string | undefined): value is Environment {
   return (
     value === 'development' ||
@@ -76,11 +95,35 @@ export function assertEnvironmentDatabaseUrl(
   }
 
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const isNeonHost =
-    environment === 'production' &&
-    (hostname === 'neon.tech' || hostname.endsWith('.neon.tech'));
+  const configuredNeonHosts = process.env.NEON_ALLOWED_HOST;
+  const approvedNeonHosts =
+    environment === 'production' && configuredNeonHosts !== undefined
+      ? configuredNeonHosts.split(',').map((host) => host.trim().toLowerCase())
+      : [];
 
-  if (environment === 'production' && isNeonHost) {
+  if (
+    environment === 'production' &&
+    approvedNeonHosts.some((host) => !isValidNeonHostname(host))
+  ) {
+    throw new Error(
+      'NEON_ALLOWED_HOST must contain valid Neon PostgreSQL hostnames.',
+    );
+  }
+
+  if (environment === 'production' && hostname.endsWith('.neon.tech')) {
+    if (!isValidNeonHostname(hostname)) {
+      throw new Error('DATABASE_URL must use a valid Neon PostgreSQL hostname.');
+    }
+    if (approvedNeonHosts.length === 0) {
+      throw new Error(
+        'NEON_ALLOWED_HOST must explicitly approve the production Neon hostname.',
+      );
+    }
+    if (!approvedNeonHosts.includes(hostname)) {
+      throw new Error(
+        'DATABASE_URL hostname does not match an approved production Neon host.',
+      );
+    }
     if (url.port !== target.port) {
       throw new Error(
         'DATABASE_URL must use the configured production PostgreSQL port.',
